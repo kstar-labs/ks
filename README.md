@@ -156,14 +156,19 @@ syscall；它还验证没有 linkat host op 时 `link` 仍返回 `-EPERM`，以�
 
 `task_lab_demo/kt-demo` 已按 kt/km 的方式消费本工程：
 
-- `kt-demo/host/include/ks.h`：本工程 `dist/ks.h` 的 vendor 副本；
-- `kt-demo/host/ks/include/ks_host.h`：设置 `KS_HOST_SHIM` 并提供 kt 的类型/
+- `kt-demo/libs/ks/ks.h`：本工程 `dist/ks.h` 的 vendor 副本；
+- `kt-demo/ports/ks/include/ks_host.h`：设置 `KS_HOST_SHIM` 并提供 kt 的类型/
   arch/trap-frame；
-- `kt-demo/host/ks_impl.c`：唯一定义 `KS_IMPLEMENTATION` 的 TU，打包成
+- `kt-demo/ports/ks/ks_impl.c`：唯一定义 `KS_IMPLEMENTATION` 的 TU，打包成
   `build/libks.a`；
+- `kt-demo/ports/ks/ks_ops.c`：kt-demo 对六组 `ks_host_*_ops` 的契约表与注册；
+  kernel 侧后端在 `kt-demo/kernel/user/user_mode.c` 和
+  `kt-demo/kernel/fs/host_fs.c`；
 - 更新流程：先在本工程跑 `make test-all`，再到 kt-demo 执行
   `make update-ks`。不要直接改 demo 里的单头。旧 `syscall-lab` 名字只保留
   在历史标签和阶段文档中。
+- 历史 stage 文档里的 `host/...` 链接对应布局整理前的 kt-demo 路径；当前目录
+  以本节的 `libs/ks`、`ports/ks` 和 `kernel/...` 为准。
 
 ## 依赖边界
 
