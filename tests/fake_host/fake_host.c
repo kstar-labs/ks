@@ -322,7 +322,7 @@ static const struct ks_host_log_ops g_log_ops = {
 /* ── host file/fd ops (Stage 7) ──────────────────────────────────── */
 
 #define FAKE_FD_COUNT   8
-#define FAKE_FILE_COUNT 12
+#define FAKE_FILE_COUNT 24
 #define FAKE_FILE_CAP   256
 #define FAKE_PATH_MAX   64
 #define FAKE_PIPE_COUNT 2
@@ -1820,6 +1820,139 @@ static bool fake_buffer_has_dirent(const void *buf, int64_t len,
     return false;
 }
 
+static void test_file_io_checks(void)
+{
+    const char *path = (const char *)(g_umem + 0xE00U);
+    const char *sf_in = (const char *)(g_umem + 0xE20U);
+    const char *sf_out = (const char *)(g_umem + 0xE40U);
+    char *wbuf = (char *)(g_umem + 0xE60U);
+    char *rbuf = (char *)(g_umem + 0xE80U);
+    struct kernel_iovec *iov =
+        (struct kernel_iovec *)(void *)(g_umem + 0xEC0U);
+    int *pipefds = (int *)(void *)(g_umem + 0xEE0U);
+    const uint64_t cwd = (uint64_t)(int64_t)KS_AT_FDCWD;
+    const uint64_t bad = bad_user_addr();
+    int64_t fd;
+    int64_t fd_ro;
+    int64_t fd_wo;
+    int64_t sf_in_fd;
+    int64_t sf_out_fd;
+    uint64_t *off_ptr = (uint64_t *)(void *)(g_umem + 0xF00U);
+
+    memcpy((char *)path, "/tmp/io", 8U);
+    memcpy((char *)sf_in, "/tmp/sf_in", 11U);
+    memcpy((char *)sf_out, "/tmp/sf_out", 12U);
+    memcpy(wbuf, "abcdef", 6U);
+
+    fd = (int64_t)invoke_syscall(257, cwd, (uint64_t)(uintptr_t)path,
+                                 KS_O_CREAT | KS_O_RDWR | KS_O_TRUNC,
+                                 0644U, 0, 0);
+    CHECK(fd >= 3);
+    CHECK((int64_t)invoke_syscall(1, (uint64_t)fd,
+                                  (uint64_t)(uintptr_t)wbuf, 6U,
+                                  0, 0, 0) == 6);
+    memset(rbuf, 0, 8U);
+    CHECK((int64_t)invoke_syscall(17, (uint64_t)fd,
+                                  (uint64_t)(uintptr_t)rbuf, 3U,
+                                  1, 0, 0) == 3);
+    CHECK(bytes_equal(rbuf, "bcd", 3U));
+    CHECK((int64_t)invoke_syscall(8, (uint64_t)fd, 0U,
+                                  KS_SEEK_CUR, 0, 0, 0) == 6);
+
+    memcpy(wbuf, "XYZ", 3U);
+    CHECK((int64_t)invoke_syscall(18, (uint64_t)fd,
+                                  (uint64_t)(uintptr_t)wbuf, 3U,
+                                  2, 0, 0) == 3);
+    CHECK((int64_t)invoke_syscall(8, (uint64_t)fd, 0U,
+                                  KS_SEEK_CUR, 0, 0, 0) == 6);
+    CHECK((int64_t)invoke_syscall(8, (uint64_t)fd, 0U,
+                                  KS_SEEK_SET, 0, 0, 0) == 0);
+    CHECK((int64_t)invoke_syscall(0, (uint64_t)fd,
+                                  (uint64_t)(uintptr_t)rbuf, 6U,
+                                  0, 0, 0) == 6);
+    CHECK(bytes_equal(rbuf, "abXYZf", 6U));
+
+    fd_wo = (int64_t)invoke_syscall(257, cwd, (uint64_t)(uintptr_t)path,
+                                    KS_O_WRONLY, 0, 0, 0);
+    fd_ro = (int64_t)invoke_syscall(257, cwd, (uint64_t)(uintptr_t)path,
+                                    KS_O_RDONLY, 0, 0, 0);
+    CHECK(fd_wo >= 3 && fd_ro >= 3);
+    CHECK((int64_t)invoke_syscall(17, (uint64_t)fd_wo,
+                                  (uint64_t)(uintptr_t)rbuf, 1U,
+                                  0, 0, 0) == -EBADF);
+    CHECK((int64_t)invoke_syscall(17, (uint64_t)fd_ro,
+                                  (uint64_t)(uintptr_t)rbuf, 1U,
+                                  0, 0, 0) == 1);
+    CHECK((int64_t)invoke_syscall(18, (uint64_t)fd_ro,
+                                  (uint64_t)(uintptr_t)wbuf, 1U,
+                                  0, 0, 0) == -EBADF);
+    CHECK((int64_t)invoke_syscall(3, (uint64_t)fd_wo, 0, 0, 0, 0, 0) == 0);
+    CHECK((int64_t)invoke_syscall(3, (uint64_t)fd_ro, 0, 0, 0, 0, 0) == 0);
+
+    CHECK((int64_t)invoke_syscall(293, (uint64_t)(uintptr_t)pipefds, 0,
+                                  0, 0, 0, 0) == 0);
+    CHECK((int64_t)invoke_syscall(17, (uint64_t)pipefds[0],
+                                  (uint64_t)(uintptr_t)rbuf, 1U,
+                                  0, 0, 0) == -ESPIPE);
+    CHECK((int64_t)invoke_syscall(18, (uint64_t)pipefds[1],
+                                  (uint64_t)(uintptr_t)wbuf, 1U,
+                                  0, 0, 0) == -ESPIPE);
+    CHECK((int64_t)invoke_syscall(3, (uint64_t)pipefds[0], 0, 0, 0, 0, 0) == 0);
+    CHECK((int64_t)invoke_syscall(3, (uint64_t)pipefds[1], 0, 0, 0, 0, 0) == 0);
+
+    iov[0].iov_base = (uint64_t)(uintptr_t)rbuf;
+    iov[0].iov_len = (1ULL << 31) + 1U;
+    CHECK((int64_t)invoke_syscall(19, (uint64_t)fd,
+                                  (uint64_t)(uintptr_t)iov, 1U,
+                                  0, 0, 0) == -EINVAL);
+    CHECK((int64_t)invoke_syscall(20, (uint64_t)fd,
+                                  (uint64_t)(uintptr_t)iov, 1U,
+                                  0, 0, 0) == -EINVAL);
+    iov[0].iov_base = bad;
+    iov[0].iov_len = 4U;
+    CHECK((int64_t)invoke_syscall(19, (uint64_t)fd,
+                                  (uint64_t)(uintptr_t)iov, 1U,
+                                  0, 0, 0) == -EFAULT);
+    CHECK((int64_t)invoke_syscall(20, (uint64_t)fd,
+                                  (uint64_t)(uintptr_t)iov, 1U,
+                                  0, 0, 0) == -EFAULT);
+
+    memcpy(wbuf, "sendfile-data", 13U);
+    sf_in_fd = (int64_t)invoke_syscall(257, cwd,
+                                       (uint64_t)(uintptr_t)sf_in,
+                                       KS_O_CREAT | KS_O_RDWR | KS_O_TRUNC,
+                                       0644U, 0, 0);
+    sf_out_fd = (int64_t)invoke_syscall(257, cwd,
+                                        (uint64_t)(uintptr_t)sf_out,
+                                        KS_O_CREAT | KS_O_RDWR | KS_O_TRUNC,
+                                        0644U, 0, 0);
+    CHECK(sf_in_fd >= 3 && sf_out_fd >= 3);
+    CHECK((int64_t)invoke_syscall(1, (uint64_t)sf_in_fd,
+                                  (uint64_t)(uintptr_t)wbuf, 13U,
+                                  0, 0, 0) == 13);
+    CHECK((int64_t)invoke_syscall(8, (uint64_t)sf_in_fd, 0U,
+                                  KS_SEEK_SET, 0, 0, 0) == 0);
+    *off_ptr = 0U;
+    CHECK((int64_t)invoke_syscall(40, (uint64_t)sf_out_fd,
+                                  (uint64_t)sf_in_fd,
+                                  (uint64_t)(uintptr_t)off_ptr, 13U,
+                                  0, 0) == 13);
+    CHECK(*off_ptr == 13U);
+    CHECK((int64_t)invoke_syscall(8, (uint64_t)sf_out_fd, 0U,
+                                  KS_SEEK_SET, 0, 0, 0) == 0);
+    memset(rbuf, 0, 16U);
+    CHECK((int64_t)invoke_syscall(0, (uint64_t)sf_out_fd,
+                                  (uint64_t)(uintptr_t)rbuf, 13U,
+                                  0, 0, 0) == 13);
+    CHECK(bytes_equal(rbuf, "sendfile-data", 13U));
+
+    CHECK((int64_t)invoke_syscall(40, (uint64_t)sf_out_fd, 1U,
+                                  0, 1U, 0, 0) == -EINVAL);
+    CHECK((int64_t)invoke_syscall(3, (uint64_t)sf_in_fd, 0, 0, 0, 0, 0) == 0);
+    CHECK((int64_t)invoke_syscall(3, (uint64_t)sf_out_fd, 0, 0, 0, 0, 0) == 0);
+    CHECK((int64_t)invoke_syscall(3, (uint64_t)fd, 0, 0, 0, 0, 0) == 0);
+}
+
 static void test_file_metadata(void)
 {
     const char *meta = (const char *)(g_umem + 0x900U);
@@ -2485,6 +2618,7 @@ static int run_smoke(void)
     test_tls();
     test_errors_and_ports();
     test_filesystem();
+    test_file_io_checks();
     test_file_metadata();
     test_pipe_poll_iovec();
     test_eventfd();
