@@ -4,7 +4,7 @@
 库负责 Linux syscall 号翻译、分发、用户指针检查、errno 处理以及 host port
 边界；具体进程、地址空间、文件系统和网络对象由宿主实现。
 
-当前发布：**0.1.0**。源码与历史阶段日志保留在 `vendor/avatar-next/` 和
+当前发布：**0.2.0**。源码与历史阶段日志保留在 `vendor/avatar-next/` 和
 `docs/`；`kt-demo` 集成时期的说明保留在
 [README.kt-demo-history.md](README.kt-demo-history.md)。
 
@@ -12,12 +12,12 @@
 
 ```text
 vendor/avatar-next/   syscall 库源码与公开头（modular source of truth）
-tests/fake_host/      x86_64 fake host 与 179 项 smoke test
+tests/fake_host/      x86_64 fake host 与 239 项 smoke test
 tests/stb_check/      STB 单头的最小 freestanding host 与运行检查
 tools/check_missing.py  依赖/头文件审计
 tools/amalgamate.py     STB 单头生成器
 dist/syscall_lab.h      发布的 STB 单头（已生成，可提交）
-docs/                  历史阶段报告与依赖梳理
+docs/                  历史阶段报告、依赖梳理与 Stage 10A 语义
 ```
 
 ## 模块化构建
@@ -27,7 +27,7 @@ docs/                  历史阶段报告与依赖梳理
 ```sh
 make                  # 构建 build/libsyscall.a 并运行 fake-host smoke
 make lib              # 只构建 libsyscall.a
-make test             # 运行 179 项 fake-host smoke
+make test             # 运行 239 项 fake-host smoke
 make audit            # include/模块依赖审计
 make single-header    # 生成 dist/syscall_lab.h
 make check-single-header  # 编译、链接并运行 STB 单头最小 host
@@ -37,13 +37,28 @@ make test-all         # check-single-header + smoke + audit
 当前验证基线：
 
 ```text
-fake host smoke: PASS (179 checks, 0 failures)
+fake host smoke: PASS (239 checks, 0 failures)
 active source files: 28 (excluded by flags/arch: 45)
 resolved include paths: 19
 host-resolved include paths: 5
 missing include paths: 0
 headers behind disabled modules: 0
 ```
+
+## syscall 覆盖（0.2.0）
+
+```text
+x86_64 显式翻译 raw syscall                     169
+全功能宏 + host ops 全实现时有 handler 路径    127
+默认 STB 功能门（FS=1）有 handler 路径        107
+handler 固定 ENOSYS                             21
+显式桩                                          21
+```
+
+`169 = 127 + 21 + 21`。默认功能门比全功能少 20 个：socket 族 16 个 +
+`clone/fork/vfork/execve` 4 个。Stage 10A 新增了 17 个文件元数据/链接/
+`statfs` syscall 的 host 接口和 handler，详见
+[docs/stage10a-file-metadata.md](docs/stage10a-file-metadata.md)。
 
 ## STB 单头用法
 
@@ -74,10 +89,16 @@ headers behind disabled modules: 0
 3. 退出、clone、wait、exec、signal、futex 等 syscall 通过 task ops 回调宿主；
 4. 文件/网络 syscall 通过 file/net ops 回调宿主，库不直接持有 VFS 或 socket。
 
-`syscall_host.h` 的契约共 95 个函数指针（memory 15、system 8、log 3、
-task 27、file 27、net 15）；未注册的 op 对应的 syscall 返回 `-ENOSYS`。
-`kt-demo` 当前注册 85 个，缺失项和影响见
-[docs/syscall-inventory-dependencies.md](docs/syscall-inventory-dependencies.md)。
+`syscall_host.h` 的契约当前有 106 个函数指针（Stage 10A 后；memory 15、
+system 8、log 3、task 27、file 38、net 15）。独立库的 fake host 注册了
+62/106（它只实现 smoke 需要的 ops，未注册 net；Stage 10A 新增的 11 个
+file ops 已全部覆盖）。未注册的 op 对应的 syscall 通常返回 `-ENOSYS`，
+`link`/`linkat` 在缺少 linkat op 时返回 `-EPERM` 以保留 dropbear 回退。
+历史 kt-demo
+快照注册 85/95，缺失项见
+[docs/syscall-inventory-dependencies.md](docs/syscall-inventory-dependencies.md)；
+Stage 10A 新增的 11 个 file ops 及其语义见
+[docs/stage10a-file-metadata.md](docs/stage10a-file-metadata.md)。
 
 ### 高级选项
 
@@ -87,7 +108,7 @@ task 27、file 27、net 15）；未注册的 op 对应的 syscall 返回 `-ENOSY
   `memcpy/memset/strlen`，使用 `-nostdlib` 时可不依赖宿主 libc。默认 0，
   由宿主提供。
 - 单头的默认 x86_64 支持；AArch64/RISC-V 的 native ABI 目录仍保留在
-  modular 源码中，但不在 0.1.0 STB 单头内。
+  modular 源码中，但不在 0.2.0 STB 单头内。
 
 ### 功能门
 
@@ -109,8 +130,9 @@ host-backed 模式；`NATIVE_TASK`/`NATIVE_FS`/`NATIVE_NET`/`MM` 为 1 会触发
 ## STB 单头检查
 
 `make check-single-header` 会用 `-nostdinc -ffreestanding -nostdlib` 编译
-单头，注册最小 host ops，并实际运行 `getpid`、`getuid`、`uname` 三个
-syscall；它同时验证第二个翻译单元可以重复包含头文件且不产生定义冲突。
+单头，注册最小 host ops，并实际运行 `getpid`、`getuid`、`uname`、`statfs` 四个
+syscall；它还验证没有 linkat host op 时 `link` 仍返回 `-EPERM`，以及第二个
+翻译单元可以重复包含头文件且不产生定义冲突。
 
 生成器/检查器：
 
@@ -128,7 +150,9 @@ syscall；它同时验证第二个翻译单元可以重复包含头文件且不�
 
 库不依赖 kt、km、lwext4 或具体调度器。demo/真实宿主提供的 memory、task、
 file、net ops 才是这些后端的接入点。完整的 syscall 覆盖、host ops 缺口和
-迁移建议见 [docs/syscall-inventory-dependencies.md](docs/syscall-inventory-dependencies.md)。
+迁移建议见 [docs/syscall-inventory-dependencies.md](docs/syscall-inventory-dependencies.md)，
+Stage 10A 的当前 host ops 语义矩阵见
+[docs/stage10a-file-metadata.md](docs/stage10a-file-metadata.md)。
 
 ## 历史与限制
 

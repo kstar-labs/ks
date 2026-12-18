@@ -286,7 +286,7 @@ static const struct syscall_host_log_ops g_log_ops = {
 /* ── host file/fd ops (Stage 7) ──────────────────────────────────── */
 
 #define FAKE_FD_COUNT   8
-#define FAKE_FILE_COUNT 4
+#define FAKE_FILE_COUNT 12
 #define FAKE_FILE_CAP   256
 #define FAKE_PATH_MAX   64
 #define FAKE_PIPE_COUNT 2
@@ -307,10 +307,22 @@ enum fake_fd_kind {
 struct fake_file {
     bool used;
     bool is_dir;
+    bool is_symlink;
     char path[FAKE_PATH_MAX];
     uint8_t data[FAKE_FILE_CAP];
     uint64_t size;
     uint64_t ino;
+    uint32_t mode;
+    uint32_t uid;
+    uint32_t gid;
+    uint32_t nlink;
+    char symlink_target[FAKE_PATH_MAX];
+    int64_t atime_sec;
+    uint64_t atime_nsec;
+    int64_t mtime_sec;
+    uint64_t mtime_nsec;
+    int64_t ctime_sec;
+    uint64_t ctime_nsec;
     int flags;
     int64_t offset;
 };
@@ -394,6 +406,47 @@ static void fake_copy_name(char *dst, const char *src)
     dst[i] = '\0';
 }
 
+static struct fake_file *fake_alloc_file(const char *path, bool is_dir,
+                                         bool is_symlink, uint32_t mode)
+{
+    struct fake_file *file = NULL;
+    uint32_t perms = mode & 07777U;
+    uint32_t type;
+
+    for (int i = 0; i < FAKE_FILE_COUNT; i++) {
+        if (!g_files[i].used) {
+            file = &g_files[i];
+            break;
+        }
+    }
+    if (file == NULL)
+        return NULL;
+    memset(file, 0, sizeof(*file));
+    file->used = true;
+    fake_copy_name(file->path, path);
+    file->ino = (uint64_t)(10 + (int)(file - g_files));
+    file->is_dir = is_dir;
+    file->is_symlink = is_symlink;
+    if (is_dir)
+        type = SYSCALL_LAB_S_IFDIR;
+    else if (is_symlink)
+        type = SYSCALL_LAB_S_IFLNK;
+    else if ((mode & SYSCALL_LAB_S_IFMT) != 0U)
+        type = mode & SYSCALL_LAB_S_IFMT;
+    else
+        type = SYSCALL_LAB_S_IFREG;
+    if (perms == 0U)
+        perms = is_dir ? 0755U : (is_symlink ? 0777U : 0644U);
+    file->mode = type | perms;
+    file->uid = FAKE_UID;
+    file->gid = FAKE_GID;
+    file->nlink = 1U;
+    file->atime_sec = 1000;
+    file->mtime_sec = 2000;
+    file->ctime_sec = 3000;
+    return file;
+}
+
 static void fake_fs_init(void)
 {
     memset(g_files, 0, sizeof(g_files));
@@ -405,20 +458,24 @@ static void fake_fs_init(void)
         g_fds[i].kind = FAKE_FD_CONSOLE;
         g_fds[i].file_index = -1;
     }
-    g_files[0].used = true;
-    fake_copy_name(g_files[0].path, "/hello");
-    g_files[0].ino = 2U;
-    memcpy(g_files[0].data, "hello from fake ramfs\n", 22U);
-    g_files[0].size = 22U;
-
-    g_files[1].used = true;
-    fake_copy_name(g_files[1].path, "/tmp/test");
-    g_files[1].ino = 3U;
-
-    g_files[2].used = true;
-    g_files[2].is_dir = true;
-    fake_copy_name(g_files[2].path, "/tmp");
-    g_files[2].ino = 4U;
+    {
+        struct fake_file *file = fake_alloc_file("/hello", false, false, 0644U);
+        if (file != NULL) {
+            file->ino = 2U;
+            memcpy(file->data, "hello from fake ramfs\n", 22U);
+            file->size = 22U;
+        }
+    }
+    {
+        struct fake_file *file = fake_alloc_file("/tmp/test", false, false, 0644U);
+        if (file != NULL)
+            file->ino = 3U;
+    }
+    {
+        struct fake_file *file = fake_alloc_file("/tmp", true, false, 0755U);
+        if (file != NULL)
+            file->ino = 4U;
+    }
 }
 
 static int fake_find_file(const char *path)
@@ -444,15 +501,26 @@ static void fake_fill_stat(const struct fake_file *file, struct syscall_host_sta
     memset(out, 0, sizeof(*out));
     out->dev = 0x1234U;
     out->ino = file->ino;
-    out->nlink = 1U;
-    out->mode = (file->is_dir ? SYSCALL_LAB_S_IFDIR
-                              : SYSCALL_LAB_S_IFREG) | 0644U;
-    out->uid = FAKE_UID;
-    out->gid = FAKE_GID;
-    out->size = file->is_dir ? 0 : (int64_t)file->size;
+    out->nlink = file->nlink;
+    out->mode = file->mode;
+    out->uid = file->uid;
+    out->gid = file->gid;
+    if (file->is_dir)
+        out->size = 0;
+    else if (file->is_symlink)
+        out->size = (int64_t)strlen(file->symlink_target);
+    else
+        out->size = (int64_t)file->size;
     out->blksize = FAKE_FILE_CAP;
-    out->blocks = file->is_dir ? 0
-                               : (int64_t)((file->size + 511U) / 512U);
+    out->blocks = file->is_dir || file->is_symlink
+                      ? 0
+                      : (int64_t)((file->size + 511U) / 512U);
+    out->atime_sec = file->atime_sec;
+    out->atime_nsec = file->atime_nsec;
+    out->mtime_sec = file->mtime_sec;
+    out->mtime_nsec = file->mtime_nsec;
+    out->ctime_sec = file->ctime_sec;
+    out->ctime_nsec = file->ctime_nsec;
 }
 
 static int64_t fake_openat(int dirfd, const char *path, int flags, int mode)
@@ -462,23 +530,15 @@ static int64_t fake_openat(int dirfd, const char *path, int flags, int mode)
     struct fake_file *file;
 
     (void)dirfd;
-    (void)mode;
     file_index = fake_find_file(path);
     if (file_index < 0) {
+        struct fake_file *created;
         if ((flags & SYSCALL_LAB_O_CREAT) == 0)
             return -2; /* ENOENT */
-        for (int i = 0; i < FAKE_FILE_COUNT; i++) {
-            if (!g_files[i].used) {
-                file_index = i;
-                break;
-            }
-        }
-        if (file_index < 0)
+        created = fake_alloc_file(path, false, false, (uint32_t)mode);
+        if (created == NULL)
             return -28; /* ENOSPC */
-        memset(&g_files[file_index], 0, sizeof(g_files[file_index]));
-        g_files[file_index].used = true;
-        fake_copy_name(g_files[file_index].path, path);
-        g_files[file_index].ino = (uint64_t)(10 + file_index);
+        file_index = (int)(created - g_files);
     }
     file = &g_files[file_index];
     if ((flags & SYSCALL_LAB_O_TRUNC) != 0 &&
@@ -495,6 +555,17 @@ static int64_t fake_openat(int dirfd, const char *path, int flags, int mode)
     g_fds[fd].file_index = file_index;
     g_fds[fd].flags = flags;
     return fd;
+}
+
+static struct fake_file *fake_file_from_fd(int fd)
+{
+    if (fd < 0 || fd >= FAKE_FD_COUNT)
+        return NULL;
+    if (g_fds[fd].kind != FAKE_FD_FILE)
+        return NULL;
+    if (g_fds[fd].file_index < 0 || g_fds[fd].file_index >= FAKE_FILE_COUNT)
+        return NULL;
+    return &g_files[g_fds[fd].file_index];
 }
 
 static int64_t fake_close(int fd)
@@ -1221,6 +1292,195 @@ static int64_t fake_epoll_pwait(int epfd,
     return count;
 }
 
+static int64_t fake_readlinkat(int dirfd, const char *path, char *buf,
+                               uint64_t len)
+{
+    int file_index;
+    const struct fake_file *file;
+    uint64_t tlen;
+
+    (void)dirfd;
+    file_index = fake_find_file(path);
+    if (file_index < 0)
+        return -2; /* ENOENT */
+    file = &g_files[file_index];
+    if (!file->is_symlink)
+        return -22; /* EINVAL */
+    tlen = (uint64_t)strlen(file->symlink_target);
+    if (tlen > len)
+        tlen = len;
+    memcpy(buf, file->symlink_target, (size_t)tlen);
+    return (int64_t)tlen;
+}
+
+static int64_t fake_mknodat(int dirfd, const char *path, int mode,
+                            uint64_t dev)
+{
+    (void)dirfd;
+    (void)dev;
+    if (fake_find_file(path) >= 0)
+        return -17; /* EEXIST */
+    if (fake_alloc_file(path, false, false, (uint32_t)mode) == NULL)
+        return -28; /* ENOSPC */
+    return 0;
+}
+
+static int64_t fake_chmodat(int dirfd, const char *path, int mode, int flags)
+{
+    int file_index;
+
+    (void)dirfd;
+    (void)flags;
+    file_index = fake_find_file(path);
+    if (file_index < 0)
+        return -2;
+    g_files[file_index].mode = (g_files[file_index].mode & SYSCALL_LAB_S_IFMT) |
+                               ((uint32_t)mode & 07777U);
+    g_files[file_index].ctime_sec = 4000;
+    return 0;
+}
+
+static int64_t fake_fchmod(int fd, int mode)
+{
+    struct fake_file *file = fake_file_from_fd(fd);
+
+    if (file == NULL)
+        return -9;
+    file->mode = (file->mode & SYSCALL_LAB_S_IFMT) |
+                 ((uint32_t)mode & 07777U);
+    file->ctime_sec = 4000;
+    return 0;
+}
+
+static int64_t fake_chownat(int dirfd, const char *path, uint32_t uid,
+                            uint32_t gid, int flags)
+{
+    int file_index;
+
+    (void)dirfd;
+    (void)flags;
+    file_index = fake_find_file(path);
+    if (file_index < 0)
+        return -2;
+    if (uid != 0xFFFFFFFFU)
+        g_files[file_index].uid = uid;
+    if (gid != 0xFFFFFFFFU)
+        g_files[file_index].gid = gid;
+    g_files[file_index].ctime_sec = 4000;
+    return 0;
+}
+
+static int64_t fake_fchown(int fd, uint32_t uid, uint32_t gid)
+{
+    struct fake_file *file = fake_file_from_fd(fd);
+
+    if (file == NULL)
+        return -9;
+    if (uid != 0xFFFFFFFFU)
+        file->uid = uid;
+    if (gid != 0xFFFFFFFFU)
+        file->gid = gid;
+    file->ctime_sec = 4000;
+    return 0;
+}
+
+static int64_t fake_utimensat(int dirfd, const char *path,
+                              const struct syscall_host_timespec *times,
+                              int flags)
+{
+    int file_index;
+
+    (void)dirfd;
+    (void)flags;
+    file_index = fake_find_file(path);
+    if (file_index < 0)
+        return -2;
+    if (times != NULL) {
+        g_files[file_index].atime_sec = times[0].tv_sec;
+        g_files[file_index].atime_nsec = (uint64_t)times[0].tv_nsec;
+        g_files[file_index].mtime_sec = times[1].tv_sec;
+        g_files[file_index].mtime_nsec = (uint64_t)times[1].tv_nsec;
+    } else {
+        g_files[file_index].atime_sec = 5000;
+        g_files[file_index].mtime_sec = 6000;
+    }
+    g_files[file_index].ctime_sec = g_files[file_index].mtime_sec;
+    g_files[file_index].ctime_nsec = g_files[file_index].mtime_nsec;
+    return 0;
+}
+
+static int64_t fake_statfs(const char *path, struct syscall_host_statfs *out)
+{
+    (void)path;
+    memset(out, 0, sizeof(*out));
+    out->f_type = 0xEF53;
+    out->f_bsize = 4096;
+    out->f_blocks = 262144;
+    out->f_bfree = 131072;
+    out->f_bavail = 131072;
+    out->f_files = 65536;
+    out->f_ffree = 32768;
+    out->f_namelen = 255;
+    out->f_frsize = 4096;
+    return 0;
+}
+
+static int64_t fake_fstatfs(int fd, struct syscall_host_statfs *out)
+{
+    if (fd < 0 || fd >= FAKE_FD_COUNT || g_fds[fd].kind == FAKE_FD_FREE)
+        return -9;
+    return fake_statfs("/", out);
+}
+
+static int64_t fake_linkat(int olddirfd, const char *oldpath, int newdirfd,
+                           const char *newpath, int flags)
+{
+    int old_index;
+    struct fake_file *old;
+    struct fake_file *file;
+
+    (void)olddirfd;
+    (void)newdirfd;
+    (void)flags;
+    old_index = fake_find_file(oldpath);
+    if (old_index < 0)
+        return -2;
+    if (fake_find_file(newpath) >= 0)
+        return -17;
+    old = &g_files[old_index];
+    if (old->is_dir)
+        return -1;
+    file = fake_alloc_file(newpath, false, old->is_symlink, old->mode);
+    if (file == NULL)
+        return -28;
+    file->ino = old->ino;
+    file->uid = old->uid;
+    file->gid = old->gid;
+    file->nlink = old->nlink + 1U;
+    old->nlink++;
+    memcpy(file->data, old->data, sizeof(file->data));
+    file->size = old->size;
+    memcpy(file->symlink_target, old->symlink_target,
+           sizeof(file->symlink_target));
+    return 0;
+}
+
+static int64_t fake_symlinkat(const char *target, int newdirfd,
+                              const char *linkpath)
+{
+    struct fake_file *file;
+
+    (void)newdirfd;
+    if (fake_find_file(linkpath) >= 0)
+        return -17;
+    file = fake_alloc_file(linkpath, false, true, 0777U);
+    if (file == NULL)
+        return -28;
+    fake_copy_name(file->symlink_target, target);
+    file->size = (uint64_t)strlen(file->symlink_target);
+    return 0;
+}
+
 static const struct syscall_host_file_ops g_file_ops = {
     .openat = fake_openat,
     .close = fake_close,
@@ -1238,6 +1498,17 @@ static const struct syscall_host_file_ops g_file_ops = {
     .epoll_pwait = fake_epoll_pwait,
     .pipe2 = fake_pipe2,
     .poll = fake_poll,
+    .readlinkat = fake_readlinkat,
+    .mknodat = fake_mknodat,
+    .chmodat = fake_chmodat,
+    .fchmod = fake_fchmod,
+    .chownat = fake_chownat,
+    .fchown = fake_fchown,
+    .utimensat = fake_utimensat,
+    .statfs = fake_statfs,
+    .fstatfs = fake_fstatfs,
+    .linkat = fake_linkat,
+    .symlinkat = fake_symlinkat,
 };
 
 /* ── syscall driver helpers ──────────────────────────────────────── */
@@ -1511,6 +1782,186 @@ static bool fake_buffer_has_dirent(const void *buf, int64_t len,
         off += (int64_t)de->d_reclen;
     }
     return false;
+}
+
+static void test_file_metadata(void)
+{
+    const char *meta = (const char *)(g_umem + 0x900U);
+    const char *hard = (const char *)(g_umem + 0x980U);
+    const char *hard2 = (const char *)(g_umem + 0x9C0U);
+    const char *sym = (const char *)(g_umem + 0xA00U);
+    const char *node = (const char *)(g_umem + 0xA40U);
+    const char *node2 = (const char *)(g_umem + 0xA80U);
+    const char *target = (const char *)(g_umem + 0xAC0U);
+    const char *sym2 = (const char *)(g_umem + 0xAE0U);
+    char *readbuf = (char *)(g_umem + 0xB00U);
+    struct kernel_stat *st = (struct kernel_stat *)(void *)(g_umem + 0xB80U);
+    struct kernel_stat *st2 = (struct kernel_stat *)(void *)(g_umem + 0xC20U);
+    struct kernel_statfs *sfs =
+        (struct kernel_statfs *)(void *)(g_umem + 0xCC0U);
+    struct kernel_timespec *times =
+        (struct kernel_timespec *)(void *)(g_umem + 0xD40U);
+    const uint64_t cwd = (uint64_t)(int64_t)SYSCALL_LAB_AT_FDCWD;
+    const uint64_t bad = bad_user_addr();
+    int64_t fd;
+
+    memcpy((char *)meta, "/tmp/meta", 10U);
+    memcpy((char *)hard, "/tmp/meta.hard", 15U);
+    memcpy((char *)hard2, "/tmp/meta.hard2", 16U);
+    memcpy((char *)sym, "/tmp/meta.sym", 14U);
+    memcpy((char *)node, "/tmp/node", 10U);
+    memcpy((char *)node2, "/tmp/node2", 11U);
+    memcpy((char *)target, "target", 7U);
+    memcpy((char *)sym2, "/tmp/meta.sym2", 15U);
+
+    fd = (int64_t)invoke_syscall(257, cwd, (uint64_t)(uintptr_t)meta,
+                                 SYSCALL_LAB_O_CREAT | SYSCALL_LAB_O_RDWR |
+                                     SYSCALL_LAB_O_TRUNC,
+                                 0644U, 0, 0);
+    CHECK(fd >= 3);
+
+    memset(st, 0, sizeof(*st));
+    CHECK((int64_t)invoke_syscall(5, (uint64_t)fd,
+                                  (uint64_t)(uintptr_t)st, 0, 0, 0, 0) == 0);
+    CHECK((st->st_mode & SYSCALL_LAB_S_IFMT) == SYSCALL_LAB_S_IFREG);
+    CHECK((st->st_mode & 07777U) == 0644U);
+
+    CHECK((int64_t)invoke_syscall(91, (uint64_t)fd, 0600U,
+                                  0, 0, 0, 0) == 0); /* fchmod */
+    memset(st, 0, sizeof(*st));
+    CHECK((int64_t)invoke_syscall(5, (uint64_t)fd,
+                                  (uint64_t)(uintptr_t)st, 0, 0, 0, 0) == 0);
+    CHECK((st->st_mode & 07777U) == 0600U);
+
+    CHECK((int64_t)invoke_syscall(93, (uint64_t)fd, 123U, 456U,
+                                  0, 0, 0) == 0); /* fchown */
+    memset(st, 0, sizeof(*st));
+    CHECK((int64_t)invoke_syscall(5, (uint64_t)fd,
+                                  (uint64_t)(uintptr_t)st, 0, 0, 0, 0) == 0);
+    CHECK(st->st_uid == 123U);
+    CHECK(st->st_gid == 456U);
+
+    CHECK((int64_t)invoke_syscall(268, cwd, (uint64_t)(uintptr_t)meta,
+                                  0750U, 0, 0, 0) == 0); /* fchmodat */
+    CHECK((int64_t)invoke_syscall(260, cwd, (uint64_t)(uintptr_t)meta,
+                                  321U, 654U, 0, 0) == 0); /* fchownat */
+    CHECK((int64_t)invoke_syscall(90, (uint64_t)(uintptr_t)meta,
+                                  0700U, 0, 0, 0, 0) == 0); /* chmod */
+    CHECK((int64_t)invoke_syscall(92, (uint64_t)(uintptr_t)meta,
+                                  111U, 222U, 0, 0, 0) == 0); /* chown */
+    memset(st, 0, sizeof(*st));
+    CHECK((int64_t)invoke_syscall(262, cwd, (uint64_t)(uintptr_t)meta,
+                                  (uint64_t)(uintptr_t)st, 0,
+                                  0, 0) == 0); /* newfstatat */
+    CHECK((st->st_mode & 07777U) == 0700U);
+    CHECK(st->st_uid == 111U);
+    CHECK(st->st_gid == 222U);
+
+    times[0].tv_sec = 111;
+    times[0].tv_nsec = 111;
+    times[1].tv_sec = 222;
+    times[1].tv_nsec = 222;
+    CHECK((int64_t)invoke_syscall(280, cwd, (uint64_t)(uintptr_t)meta,
+                                  (uint64_t)(uintptr_t)times,
+                                  0, 0, 0) == 0); /* utimensat */
+    memset(st, 0, sizeof(*st));
+    CHECK((int64_t)invoke_syscall(5, (uint64_t)fd,
+                                  (uint64_t)(uintptr_t)st, 0, 0, 0, 0) == 0);
+    CHECK(st->st_atime_sec == 111);
+    CHECK(st->st_atime_nsec == 111U);
+    CHECK(st->st_mtime_sec == 222);
+    CHECK(st->st_mtime_nsec == 222U);
+
+    CHECK((int64_t)invoke_syscall(133, (uint64_t)(uintptr_t)node,
+                                  SYSCALL_LAB_S_IFREG | 0640U, 0U,
+                                  0, 0, 0) == 0); /* mknod */
+    CHECK((int64_t)invoke_syscall(259, cwd, (uint64_t)(uintptr_t)node2,
+                                  SYSCALL_LAB_S_IFREG | 0600U, 0U,
+                                  0, 0) == 0); /* mknodat */
+    memset(st2, 0, sizeof(*st2));
+    CHECK((int64_t)invoke_syscall(262, cwd, (uint64_t)(uintptr_t)node,
+                                  (uint64_t)(uintptr_t)st2, 0,
+                                  0, 0) == 0);
+    CHECK((st2->st_mode & SYSCALL_LAB_S_IFMT) == SYSCALL_LAB_S_IFREG);
+    CHECK((st2->st_mode & 07777U) == 0640U);
+    memset(st2, 0, sizeof(*st2));
+    CHECK((int64_t)invoke_syscall(262, cwd, (uint64_t)(uintptr_t)node2,
+                                  (uint64_t)(uintptr_t)st2, 0,
+                                  0, 0) == 0);
+    CHECK((st2->st_mode & 07777U) == 0600U);
+
+    CHECK((int64_t)invoke_syscall(88, (uint64_t)(uintptr_t)target,
+                                  (uint64_t)(uintptr_t)sym, 0, 0, 0,
+                                  0) == 0); /* symlink */
+    memset(st2, 0, sizeof(*st2));
+    CHECK((int64_t)invoke_syscall(262, cwd, (uint64_t)(uintptr_t)sym,
+                                  (uint64_t)(uintptr_t)st2,
+                                  SYSCALL_LAB_AT_SYMLINK_NOFOLLOW,
+                                  0, 0) == 0); /* lstat */
+    CHECK((st2->st_mode & SYSCALL_LAB_S_IFMT) == SYSCALL_LAB_S_IFLNK);
+    memset(readbuf, 0, 16U);
+    CHECK((int64_t)invoke_syscall(89, (uint64_t)(uintptr_t)sym,
+                                  (uint64_t)(uintptr_t)readbuf, 16U,
+                                  0, 0, 0) == 6); /* readlink */
+    CHECK(bytes_equal(readbuf, "target", 6U));
+    memset(readbuf, 0, 16U);
+    CHECK((int64_t)invoke_syscall(267, cwd, (uint64_t)(uintptr_t)sym,
+                                  (uint64_t)(uintptr_t)readbuf, 16U,
+                                  0, 0) == 6); /* readlinkat */
+    CHECK(bytes_equal(readbuf, "target", 6U));
+    CHECK((int64_t)invoke_syscall(89, (uint64_t)(uintptr_t)meta,
+                                  (uint64_t)(uintptr_t)readbuf, 16U,
+                                  0, 0, 0) == -EINVAL);
+
+    CHECK((int64_t)invoke_syscall(86, (uint64_t)(uintptr_t)meta,
+                                  (uint64_t)(uintptr_t)hard, 0, 0, 0,
+                                  0) == 0); /* link */
+    memset(st, 0, sizeof(*st));
+    CHECK((int64_t)invoke_syscall(5, (uint64_t)fd,
+                                  (uint64_t)(uintptr_t)st, 0, 0, 0, 0) == 0);
+    CHECK(st->st_nlink == 2U);
+    memset(st2, 0, sizeof(*st2));
+    CHECK((int64_t)invoke_syscall(262, cwd, (uint64_t)(uintptr_t)hard,
+                                  (uint64_t)(uintptr_t)st2, 0,
+                                  0, 0) == 0);
+    CHECK(st2->st_ino == st->st_ino);
+    CHECK(st2->st_nlink == 2U);
+
+    CHECK((int64_t)invoke_syscall(265, cwd, (uint64_t)(uintptr_t)meta,
+                                  cwd, (uint64_t)(uintptr_t)hard2,
+                                  0, 0) == 0); /* linkat */
+    memset(st2, 0, sizeof(*st2));
+    CHECK((int64_t)invoke_syscall(262, cwd, (uint64_t)(uintptr_t)hard2,
+                                  (uint64_t)(uintptr_t)st2, 0,
+                                  0, 0) == 0);
+    CHECK(st2->st_ino == st->st_ino);
+    CHECK(st2->st_nlink == 3U);
+
+    CHECK((int64_t)invoke_syscall(266, (uint64_t)(uintptr_t)target,
+                                  cwd, (uint64_t)(uintptr_t)sym2,
+                                  0, 0, 0) == 0); /* symlinkat */
+    memset(readbuf, 0, 16U);
+    CHECK((int64_t)invoke_syscall(267, cwd, (uint64_t)(uintptr_t)sym2,
+                                  (uint64_t)(uintptr_t)readbuf, 16U,
+                                  0, 0) == 6);
+    CHECK(bytes_equal(readbuf, "target", 6U));
+
+    memset(sfs, 0, sizeof(*sfs));
+    CHECK((int64_t)invoke_syscall(137, (uint64_t)(uintptr_t)meta,
+                                  (uint64_t)(uintptr_t)sfs, 0,
+                                  0, 0, 0) == 0); /* statfs */
+    CHECK(sfs->f_type == 0xEF53);
+    CHECK(sfs->f_bsize == 4096);
+    memset(sfs, 0, sizeof(*sfs));
+    CHECK((int64_t)invoke_syscall(138, (uint64_t)fd,
+                                  (uint64_t)(uintptr_t)sfs, 0,
+                                  0, 0, 0) == 0); /* fstatfs */
+    CHECK(sfs->f_type == 0xEF53);
+    CHECK((int64_t)invoke_syscall(137, bad,
+                                  (uint64_t)(uintptr_t)sfs, 0,
+                                  0, 0, 0) == -EFAULT);
+
+    CHECK((int64_t)invoke_syscall(3, (uint64_t)fd, 0, 0, 0, 0, 0) == 0);
 }
 
 static void test_pipe_poll_iovec(void)
@@ -1923,6 +2374,7 @@ static int run_smoke(void)
     test_tls();
     test_errors_and_ports();
     test_filesystem();
+    test_file_metadata();
     test_pipe_poll_iovec();
     test_eventfd();
     test_epoll();

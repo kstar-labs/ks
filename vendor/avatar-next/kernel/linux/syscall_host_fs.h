@@ -13,5 +13,6 @@
 void hostfs_mkdirat_handler(uint64_t regs[6], task_t *current);
 void hostfs_ftruncate_handler(uint64_t regs[6], task_t *current);
 void hostfs_fsync_handler(uint64_t regs[6], uint64_t syscall_num);
+void hostfs_statfs_handler(uint64_t regs[6], uint64_t syscall_num);
 
 #endif /* KERNEL_SYSCALL_HOST_FS_H */

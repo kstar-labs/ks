@@ -1,3 +1,8 @@
+> 历史快照：分析基准是 `kt-demo` HEAD `95eb9d3`，早于独立库的 Stage 10A。
+> 当前 0.2.0 的 file metadata/statfs host ops 和 syscall 覆盖计数见
+> [stage10a-file-metadata.md](stage10a-file-metadata.md)；本文保留 kt-demo
+> 集成期的接入/缺口证据。
+
 # syscall 接入数量与 libsyscall 依赖梳理
 
 分析基准：HEAD `95eb9d3`，当前 x86_64 `kt-demo` 的 host-backed 配置：

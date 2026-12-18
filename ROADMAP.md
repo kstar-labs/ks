@@ -830,6 +830,30 @@ Stage 7B 后续已补入这些入口，最新状态见 Stage 7B 段。
 - MSG_OOB；socket option 实际生效；
 - 真实网卡/协议栈（lwIP）评估。
 
+### Stage 10 — Host 文件元数据与链接（进行中）
+
+#### Stage 10A — file metadata / link / statfs（完成）
+
+- `syscall_host_file_ops` 增加 11 个 op：`readlinkat`、`mknodat`、
+  `chmodat`、`fchmod`、`chownat`、`fchown`、`utimensat`、`statfs`、
+  `fstatfs`、`linkat`、`symlinkat`；
+- 新增 `struct syscall_host_timespec`、`struct syscall_host_statfs` 和
+  120 字节 `struct kernel_statfs`；
+- 恢复 17 个 x86_64 syscall：readlink/readlinkat、mknod/mknodat、
+  chmod/fchmod/fchmodat、chown/fchown/fchownat、utimensat、statfs/fstatfs、
+  link/linkat/symlink/symlinkat（同时补上 raw 266 `symlinkat` 翻译）；
+- `link`/`linkat` 在宿主没有 linkat op 时继续返回 EPERM，保留 dropbear
+  回退行为；
+- fake host 扩展文件对象模型，239 项 smoke 覆盖全部新 syscall；
+- 覆盖计数：169 个 raw 翻译、全功能宏 127 个 handler 路径、默认功能门
+  107 个；21 个固定 ENOSYS、21 个显式桩；
+- host ops 总数从 95 增至 106，file ops 从 27 增至 38。
+
+后续 Stage 10：
+- Stage 10B：身份/进程组/会话；
+- Stage 10C：signal/timer/misc、waitid/execveat、sendfile/readahead、
+  mount/umount2、xattr 等。
+
 ## 审计矩阵
 
 | 阶段 | 关闭项 | 预期结果 |
@@ -873,6 +897,7 @@ Stage 7B 后续已补入这些入口，最新状态见 Stage 7B 段。
 | Stage 8P | MAP_SHARED ramfs writeback + TLB invalidation | 0 missing + 179 fake host checks + kt-demo shared mmap smoke |
 | Stage 8Q | RLIMIT_AS / RLIMIT_DATA enforcement | 0 missing + 179 fake host checks + kt-demo rlimit smoke |
 | Stage 7+ | 逐个打开 | 每打开一个模块恢复对应测试 |
+| Stage 10A | host file metadata / link / statfs | 0 missing + 239 fake host checks |
 
 ## 待决策
 

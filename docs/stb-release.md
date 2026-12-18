@@ -1,4 +1,4 @@
-# STB 单头发布（0.1.0）
+# STB 单头发布（0.2.0）
 
 `syscall-lab` 现在同时保持两条发布路径：
 
@@ -7,11 +7,16 @@
 2. **STB 单头**：`dist/syscall_lab.h`，由 `tools/amalgamate.py` 从 modular 源码
    生成，面向宿主直接集成。
 
+0.2.0 包含 Stage 10A：file ops 从 27 增加到 38，新增
+readlinkat/mknodat/chmod/chown/utimensat/statfs/linkat/symlinkat 等 11 个
+函数指针，并恢复 17 个文件元数据/链接/statfs syscall。详见
+[stage10a-file-metadata.md](stage10a-file-metadata.md)。
+
 ## 生成
 
 ```sh
 make single-header
-# single header: OK (version 0.1.0, 6 public headers, 7 private headers, 10 sources -> dist/syscall_lab.h)
+# single header: OK (version 0.2.0, 6 public headers, 7 private headers, 10 sources -> dist/syscall_lab.h)
 ```
 
 生成器：
@@ -101,16 +106,22 @@ make check-single-header
 - `tests/stb_check/impl.c` 定义 `SYSCALL_LAB_IMPLEMENTATION` 并注册最小
   host ops；
 - `tests/stb_check/decl_probe.c` 在两个重复包含的声明 TU 中验证头文件保护；
-- 使用 `entry.S` 建立正确栈对齐后实际运行 `getpid`、`getuid`、`uname`；
+- 使用 `entry.S` 建立正确栈对齐后实际运行 `getpid`、`getuid`、`uname`、`statfs`；
+- 不注册 linkat op，验证 `link` 的 EPERM 回退仍然有效；
 - 全部 4 个 host-mode 功能门（FS、PROC_CREATE、EXEC、NET）打开，覆盖所有
   host-mode 源/头文件；
 - 选项 `SYSCALL_LAB_PROVIDE_STRING=1` 验证自带字符串实现。
 
-`make test-all` 还会运行 modular fake-host smoke 和 `make audit`。
+`make test-all` 还会运行 modular fake-host smoke 和 `make audit`。0.2.0 的
+fake-host smoke 为 239 项；Stage 10A 新增的 11 个 file ops 在该 smoke 中
+有覆盖，STB 单头则编译包含这些实现。
+
+当前覆盖（0.2.0，全功能宏 + host ops 全实现）：169 个 raw 翻译、127 个
+handler 路径；默认 STB 功能门 107 个；21 个固定 ENOSYS handler、21 个显式桩。
 
 ## 版本与发布
 
-- `VERSION`：当前 `0.1.0`；生成器把版本写入单头的
+- `VERSION`：当前 `0.2.0`；生成器把版本写入单头的
   `SYSCALL_LAB_VERSION_*`；
 - `dist/syscall_lab.h`：提交在仓库中的可分发单头；
 - modular 源码改动后必须重新运行 `make single-header`；
@@ -118,12 +129,13 @@ make check-single-header
 
 ## 限制
 
-- 0.1.0 单头为 **x86_64 宿主**且只包含 host-backed 模式；
+- 0.2.0 单头为 **x86_64 宿主**且只包含 host-backed 模式；
 - `NATIVE_TASK`、`NATIVE_FS`、`NATIVE_NET`、`MM` 为 1 会编译期报错，因为
   native avatar-next 模块不包含在单头中；
 - `PROC_CREATE`/`EXEC`/`NET` 可通过功能宏开启，且默认关闭；`FS` 默认开启；
-- host ops 仍有 95 个契约函数，具体缺口和 syscall 覆盖见
+- host ops 当前有 106 个契约函数（Stage 10A 后），具体缺口和历史快照见
   [syscall-inventory-dependencies.md](syscall-inventory-dependencies.md)；
+  Stage 10A 新接口语义见 [stage10a-file-metadata.md](stage10a-file-metadata.md)；
 - 默认 x86_64 trap frame/ABI 与 kt-demo 布局一致；不同 trap frame 的宿主应
   使用 `SYSCALL_LAB_HOST_SHIM` 或适配入口。
 

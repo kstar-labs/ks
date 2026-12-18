@@ -498,11 +498,14 @@ static void x86_translate_syscall(uint64_t *nr, uint64_t regs[9])
         regs[0] = (uint64_t)(int64_t)AT_FDCWD;
         *nr = LINUX_SYS_OPENAT;
         break;
-    case 86: /* link(old,new) → LINUX_SYS_LINKAT(-EPERM)：我们不支持硬链接。
-                **不能返回 0**：dropbear 生成 host key 时会先写 .tmp、再
-                link() 成正式文件、最后 unlink .tmp；假的成功会让它把唯一
-                的副本删掉（表现为 "Failed reading hostkey"）。返回 EPERM
-                后 dropbear 按 EPERM 回退到直接写目标文件。 */
+    case 86: /* link(old,new) → linkat(AT_FDCWD,old,AT_FDCWD,new,0)。
+                宿主未实现 linkat 时 handler 仍返回 EPERM，保留 dropbear
+                生成 host key 时的回退行为。 */
+        regs[4] = 0;
+        regs[3] = regs[1];
+        regs[2] = (uint64_t)(int64_t)AT_FDCWD;
+        regs[1] = regs[0];
+        regs[0] = (uint64_t)(int64_t)AT_FDCWD;
         *nr = LINUX_SYS_LINKAT;
         break;
     case 87: /* unlink(path) → unlinkat(AT_FDCWD,path,0) */
@@ -511,9 +514,10 @@ static void x86_translate_syscall(uint64_t *nr, uint64_t regs[9])
         regs[0] = (uint64_t)(int64_t)AT_FDCWD;
         *nr = LINUX_SYS_UNLINKAT;
         break;
-    case 88: /* symlink(target,linkpath)：不存符号链接，明确 ENOSYS
-                 （以前裸 88 会掉进主 switch 的 utimensat 分支假成功） */
-        *nr = SYSCALL_STUB_ENOSYS;
+    case 88: /* symlink(target,linkpath) → symlinkat(target,AT_FDCWD,linkpath) */
+        regs[2] = regs[1];
+        regs[1] = (uint64_t)(int64_t)AT_FDCWD;
+        *nr = LINUX_SYS_SYMLINKAT;
         break;
     case 90:
         *nr = LINUX_SYS_CHMOD;
@@ -714,6 +718,9 @@ static void x86_translate_syscall(uint64_t *nr, uint64_t regs[9])
     case 264:
         *nr = LINUX_SYS_RENAMEAT;
         break; /* renameat */
+    case 266:
+        *nr = LINUX_SYS_SYMLINKAT;
+        break; /* symlinkat */
     case 267:
         *nr = LINUX_SYS_READLINKAT;
         break; /* readlinkat */
@@ -1894,7 +1901,11 @@ void syscall_handler(trap_frame_t *frame)
 #if SYSCALL_LAB_ENABLE_FS
     case LINUX_SYS_LINKAT: /* riscv64/aarch64 __NR_linkat == 37 */
     case 265:              /* x86_64 __NR_linkat */
-        regs[0] = (uint64_t)(int64_t)-EPERM;
+        linkat_handler(regs, current);
+        break;
+
+    case LINUX_SYS_SYMLINKAT:
+        symlinkat_handler(regs, current);
         break;
 
     case 53: /* riscv64/aarch64 __NR_fchmodat */
@@ -2186,7 +2197,7 @@ void syscall_handler(trap_frame_t *frame)
         buf[9] = 4096;   /* f_frsize */
         regs[0] = 0;
 #else
-        regs[0] = (uint64_t)(int64_t)-ENOSYS;
+        hostfs_statfs_handler(regs, syscall_num);
 #endif
         break;
     }

@@ -4,7 +4,7 @@
 The check uses a freestanding minimal host and no libc. It verifies:
   * implementation TU compiles all host-mode sources with all feature gates;
   * declaration-only TU can include the header twice;
-  * the linked binary executes getpid/getuid/uname through syscall_handler;
+  * the linked binary executes getpid/getuid/uname/statfs through syscall_handler;
   * no unresolved libc/memcpy symbols remain.
 """
 from __future__ import annotations

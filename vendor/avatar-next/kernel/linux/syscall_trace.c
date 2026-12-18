@@ -94,6 +94,8 @@ const char *syscall_trace_name(uint32_t nr)
         return "chdir";
     case LINUX_SYS_MKDIRAT:
         return "mkdirat";
+    case LINUX_SYS_SYMLINKAT:
+        return "symlinkat";
     case LINUX_SYS_UNLINKAT:
         return "unlinkat";
     case LINUX_SYS_RENAMEAT:

@@ -4,7 +4,7 @@
  *
  * This file is the one translation unit that defines
  * SYSCALL_LAB_IMPLEMENTATION. It provides just enough host ops to exercise
- * getpid, getuid and uname through the generated syscall_lab.h.
+ * getpid, getuid, uname and statfs through the generated syscall_lab.h.
  */
 #define SYSCALL_LAB_IMPLEMENTATION
 #include "syscall_lab.h"
@@ -127,6 +127,26 @@ static const struct syscall_host_task_ops check_task_ops = {
     .current_is_user_process = check_is_user_process,
 };
 
+static int64_t check_statfs(const char *path, struct syscall_host_statfs *out)
+{
+    (void)path;
+    memset(out, 0, sizeof(*out));
+    out->f_type = 0xEF53;
+    out->f_bsize = 4096;
+    out->f_blocks = 262144;
+    out->f_bfree = 131072;
+    out->f_bavail = 131072;
+    out->f_files = 65536;
+    out->f_ffree = 32768;
+    out->f_namelen = 255;
+    out->f_frsize = 4096;
+    return 0;
+}
+
+static const struct syscall_host_file_ops check_file_ops = {
+    .statfs = check_statfs,
+};
+
 int stb_run_smoke(void)
 {
     struct kernel_utsname *uts;
@@ -135,6 +155,7 @@ int stb_run_smoke(void)
     syscall_lab_set_memory_ops(&check_memory_ops);
     syscall_lab_set_system_ops(&check_system_ops);
     syscall_lab_set_task_ops(&check_task_ops);
+    syscall_lab_set_file_ops(&check_file_ops);
 
     memset(&frame, 0, sizeof(frame));
     frame.rax = 39U; /* x86_64 getpid */
@@ -160,6 +181,34 @@ int stb_run_smoke(void)
         uts->sysname[2] != 'n' || uts->sysname[3] != 'u' ||
         uts->sysname[4] != 'x')
         return 4;
+
+    {
+        char *path = (char *)(void *)(g_user_mem + 0x200U);
+        struct kernel_statfs *sfs =
+            (struct kernel_statfs *)(void *)(g_user_mem + 0x300U);
+
+        path[0] = '/';
+        path[1] = '\0';
+        memset(sfs, 0, sizeof(*sfs));
+        memset(&frame, 0, sizeof(frame));
+        frame.rax = 137U; /* x86_64 statfs */
+        frame.rdi = (uint64_t)(uintptr_t)path;
+        frame.rsi = (uint64_t)(uintptr_t)sfs;
+        syscall_handler(&frame);
+        if (frame.rax != 0U)
+            return 5;
+        if (sfs->f_type != 0xEF53 || sfs->f_bsize != 4096)
+            return 6;
+
+        /* With no linkat host op the historical EPERM fallback must remain. */
+        memset(&frame, 0, sizeof(frame));
+        frame.rax = 86U; /* x86_64 link */
+        frame.rdi = (uint64_t)(uintptr_t)path;
+        frame.rsi = (uint64_t)(uintptr_t)sfs;
+        syscall_handler(&frame);
+        if ((int64_t)frame.rax != -EPERM)
+            return 7;
+    }
 
     return 0;
 }

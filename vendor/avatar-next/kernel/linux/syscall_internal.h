@@ -32,6 +32,7 @@ typedef struct task task_t;
 #define LINUX_SYS_DUP3       24
 #define LINUX_SYS_FCNTL      25
 #define LINUX_SYS_IOCTL      29
+#define LINUX_SYS_SYMLINKAT  36
 #define LINUX_SYS_MKNODAT    33
 #define LINUX_SYS_MKDIRAT    34
 #define LINUX_SYS_UNLINKAT   35
@@ -358,6 +359,23 @@ struct kernel_timespec {
     int64_t tv_nsec;
 };
 
+/* Linux x86_64/asm-generic struct statfs ABI (120 bytes). */
+struct kernel_statfs {
+    int64_t f_type;
+    int64_t f_bsize;
+    uint64_t f_blocks;
+    uint64_t f_bfree;
+    uint64_t f_bavail;
+    uint64_t f_files;
+    uint64_t f_ffree;
+    int32_t f_fsid[2];
+    int64_t f_namelen;
+    int64_t f_frsize;
+    int64_t f_flags;
+    int64_t f_spare[4];
+};
+_Static_assert(sizeof(struct kernel_statfs) == 120U, "bad statfs layout");
+
 /* ── getrlimit / setrlimit / prlimit64 用 ────────────────────────── */
 struct kernel_rlimit {
     uint64_t rlim_cur;
@@ -504,6 +522,8 @@ void syscall_personality_handler(uint64_t regs[6], task_t *task);
 /* 文件操作(fs/file_ops.c) */
 void openat_handler(uint64_t regs[6], task_t *current);
 void mknod_handler(uint64_t regs[6], task_t *current, bool at);
+void linkat_handler(uint64_t regs[6], task_t *current);
+void symlinkat_handler(uint64_t regs[6], task_t *current);
 void chmod_handler(uint64_t regs[6], task_t *current, bool at);
 void chown_handler(uint64_t regs[6], task_t *current, bool at);
 void fchmod_handler(uint64_t regs[6], task_t *current);

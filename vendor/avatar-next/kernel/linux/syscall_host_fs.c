@@ -38,6 +38,7 @@ void syscall_lab_set_file_ops(const struct syscall_host_file_ops *ops)
 #define HOSTFS_SELECT_MAX_FDS 1024U
 #define HOSTFS_SELECT_SET_BYTES 128U
 #define HOSTFS_EPOLL_MAX_EVENTS 64
+#define HOSTFS_READLINK_MAX 1024U
 
 #if ARCH_X86_64
 struct hostfs_epoll_event_abi {
@@ -291,6 +292,76 @@ void newfstatat_handler(uint64_t regs[6], task_t *current)
         return;
     }
     if (hostfs_stat_to_user(&hs, (void *)(uintptr_t)regs[2]) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    regs[0] = 0;
+}
+
+static void hostfs_statfs_to_kernel(const struct syscall_host_statfs *h,
+                                   struct kernel_statfs *k)
+{
+    k->f_type = h->f_type;
+    k->f_bsize = h->f_bsize;
+    k->f_blocks = h->f_blocks;
+    k->f_bfree = h->f_bfree;
+    k->f_bavail = h->f_bavail;
+    k->f_files = h->f_files;
+    k->f_ffree = h->f_ffree;
+    k->f_fsid[0] = h->f_fsid[0];
+    k->f_fsid[1] = h->f_fsid[1];
+    k->f_namelen = h->f_namelen;
+    k->f_frsize = h->f_frsize;
+    k->f_flags = h->f_flags;
+    for (int i = 0; i < 4; i++)
+        k->f_spare[i] = h->f_spare[i];
+}
+
+void hostfs_statfs_handler(uint64_t regs[6], uint64_t syscall_num)
+{
+    char path[HOSTFS_PATH_MAX];
+    struct syscall_host_statfs hs;
+    struct kernel_statfs ks;
+    int64_t rc;
+    bool is_path = syscall_num == 43U || syscall_num == 137U;
+
+    _Static_assert(sizeof(struct syscall_host_statfs) ==
+                       sizeof(struct kernel_statfs),
+                   "host statfs ABI mismatch");
+    if (g_file_ops == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    memset(&hs, 0, sizeof(hs));
+    if (is_path) {
+        if (g_file_ops->statfs == NULL) {
+            hostfs_enosys(regs);
+            return;
+        }
+        if (hostfs_copy_path((const char *)(uintptr_t)regs[0], path) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+        rc = g_file_ops->statfs(path, &hs);
+    } else {
+        if (g_file_ops->fstatfs == NULL) {
+            hostfs_enosys(regs);
+            return;
+        }
+        rc = g_file_ops->fstatfs((int)(int32_t)regs[0], &hs);
+    }
+    if (rc < 0) {
+        regs[0] = (uint64_t)rc;
+        return;
+    }
+    if (regs[1] == 0U) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    memset(&ks, 0, sizeof(ks));
+    hostfs_statfs_to_kernel(&hs, &ks);
+    if (copy_to_user_bytes(&ks, (void *)(uintptr_t)regs[1],
+                           sizeof(ks)) < 0) {
         regs[0] = (uint64_t)(int64_t)-EFAULT;
         return;
     }
@@ -725,8 +796,44 @@ void getdents64_handler(uint64_t regs[6], task_t *current)
 
 void readlinkat_handler(uint64_t regs[6], task_t *current)
 {
+    char path[HOSTFS_PATH_MAX];
+    char buf[HOSTFS_READLINK_MAX];
+    uint64_t len;
+    int64_t rc;
+
     (void)current;
-    hostfs_enosys(regs);
+    if (g_file_ops == NULL || g_file_ops->readlinkat == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (regs[2] == 0U) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    if (regs[3] == 0U) {
+        regs[0] = (uint64_t)(int64_t)-EINVAL;
+        return;
+    }
+    if (hostfs_copy_path((const char *)(uintptr_t)regs[1], path) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    len = regs[3];
+    if (len > HOSTFS_READLINK_MAX)
+        len = HOSTFS_READLINK_MAX;
+    rc = g_file_ops->readlinkat((int)(int32_t)regs[0], path, buf, len);
+    if (rc < 0) {
+        regs[0] = (uint64_t)rc;
+        return;
+    }
+    if ((uint64_t)rc > len)
+        rc = (int64_t)len;
+    if (copy_to_user_bytes(buf, (void *)(uintptr_t)regs[2],
+                           (uint32_t)rc) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    regs[0] = (uint64_t)rc;
 }
 
 void sendfile_handler(uint64_t regs[6], task_t *current)
@@ -737,9 +844,74 @@ void sendfile_handler(uint64_t regs[6], task_t *current)
 
 void mknod_handler(uint64_t regs[6], task_t *current, bool at)
 {
+    char path[HOSTFS_PATH_MAX];
+    int dirfd;
+    int mode;
+    uint64_t dev;
+
     (void)current;
-    (void)at;
-    hostfs_enosys(regs);
+    if (g_file_ops == NULL || g_file_ops->mknodat == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (at) {
+        dirfd = (int)(int32_t)regs[0];
+        mode = (int)(int32_t)regs[2];
+        dev = regs[3];
+        if (hostfs_copy_path((const char *)(uintptr_t)regs[1], path) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+    } else {
+        dirfd = AT_FDCWD;
+        mode = (int)(int32_t)regs[1];
+        dev = regs[2];
+        if (hostfs_copy_path((const char *)(uintptr_t)regs[0], path) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+    }
+    regs[0] = (uint64_t)g_file_ops->mknodat(dirfd, path, mode, dev);
+}
+
+void linkat_handler(uint64_t regs[6], task_t *current)
+{
+    char oldpath[HOSTFS_PATH_MAX];
+    char newpath[HOSTFS_PATH_MAX];
+
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->linkat == NULL) {
+        /* Preserve the historical fallback expected by dropbear. */
+        regs[0] = (uint64_t)(int64_t)-EPERM;
+        return;
+    }
+    if (hostfs_copy_path((const char *)(uintptr_t)regs[1], oldpath) < 0 ||
+        hostfs_copy_path((const char *)(uintptr_t)regs[3], newpath) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    regs[0] = (uint64_t)g_file_ops->linkat(
+        (int)(int32_t)regs[0], oldpath, (int)(int32_t)regs[2], newpath,
+        (int)(int32_t)regs[4]);
+}
+
+void symlinkat_handler(uint64_t regs[6], task_t *current)
+{
+    char target[HOSTFS_PATH_MAX];
+    char linkpath[HOSTFS_PATH_MAX];
+
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->symlinkat == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (hostfs_copy_path((const char *)(uintptr_t)regs[0], target) < 0 ||
+        hostfs_copy_path((const char *)(uintptr_t)regs[2], linkpath) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    regs[0] = (uint64_t)g_file_ops->symlinkat(
+        target, (int)(int32_t)regs[1], linkpath);
 }
 
 static void hostfs_termios_to_kernel(const struct syscall_host_termios *h,
@@ -1262,34 +1434,116 @@ void eventfd2_handler(uint64_t regs[6], task_t *current)
 
 void chmod_handler(uint64_t regs[6], task_t *current, bool at)
 {
+    char path[HOSTFS_PATH_MAX];
+    int dirfd;
+    int mode;
+
     (void)current;
-    (void)at;
-    hostfs_enosys(regs);
+    if (g_file_ops == NULL || g_file_ops->chmodat == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (at) {
+        dirfd = (int)(int32_t)regs[0];
+        mode = (int)(int32_t)regs[2];
+        if (hostfs_copy_path((const char *)(uintptr_t)regs[1], path) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+    } else {
+        dirfd = AT_FDCWD;
+        mode = (int)(int32_t)regs[1];
+        if (hostfs_copy_path((const char *)(uintptr_t)regs[0], path) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+    }
+    regs[0] = (uint64_t)g_file_ops->chmodat(dirfd, path, mode, 0);
 }
 
 void chown_handler(uint64_t regs[6], task_t *current, bool at)
 {
+    char path[HOSTFS_PATH_MAX];
+    int dirfd;
+    uint32_t uid;
+    uint32_t gid;
+    int flags;
+
     (void)current;
-    (void)at;
-    hostfs_enosys(regs);
+    if (g_file_ops == NULL || g_file_ops->chownat == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (at) {
+        dirfd = (int)(int32_t)regs[0];
+        uid = (uint32_t)regs[2];
+        gid = (uint32_t)regs[3];
+        flags = (int)(int32_t)regs[4];
+        if (hostfs_copy_path((const char *)(uintptr_t)regs[1], path) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+    } else {
+        dirfd = AT_FDCWD;
+        uid = (uint32_t)regs[1];
+        gid = (uint32_t)regs[2];
+        flags = 0;
+        if (hostfs_copy_path((const char *)(uintptr_t)regs[0], path) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+    }
+    regs[0] = (uint64_t)g_file_ops->chownat(dirfd, path, uid, gid, flags);
 }
 
 void fchmod_handler(uint64_t regs[6], task_t *current)
 {
     (void)current;
-    hostfs_enosys(regs);
+    if (g_file_ops == NULL || g_file_ops->fchmod == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    regs[0] = (uint64_t)g_file_ops->fchmod((int)(int32_t)regs[0],
+                                            (int)(int32_t)regs[1]);
 }
 
 void fchown_handler(uint64_t regs[6], task_t *current)
 {
     (void)current;
-    hostfs_enosys(regs);
+    if (g_file_ops == NULL || g_file_ops->fchown == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    regs[0] = (uint64_t)g_file_ops->fchown((int)(int32_t)regs[0],
+                                            (uint32_t)regs[1],
+                                            (uint32_t)regs[2]);
 }
 
 void utimensat_handler(uint64_t regs[6], task_t *current)
 {
+    char path[HOSTFS_PATH_MAX];
+    struct syscall_host_timespec times[2];
+    const struct syscall_host_timespec *tp = NULL;
+
     (void)current;
-    hostfs_enosys(regs);
+    if (g_file_ops == NULL || g_file_ops->utimensat == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (hostfs_copy_path((const char *)(uintptr_t)regs[1], path) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    if (regs[2] != 0U) {
+        if (copy_from_user_bytes((const void *)(uintptr_t)regs[2], times,
+                                 sizeof(times)) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+        tp = times;
+    }
+    regs[0] = (uint64_t)g_file_ops->utimensat(
+        (int)(int32_t)regs[0], path, tp, (int)(int32_t)regs[3]);
 }
 
 void mount_handler(uint64_t regs[6], task_t *current)

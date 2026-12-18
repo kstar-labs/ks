@@ -381,6 +381,29 @@ struct syscall_host_stat {
     uint64_t ctime_nsec;
 };
 
+/* Host-neutral timespec for utimensat (Linux timespec layout, 64-bit fields). */
+struct syscall_host_timespec {
+    int64_t tv_sec;
+    int64_t tv_nsec;
+};
+
+/* Host-neutral statfs result; the library converts it to the target ABI.
+   Field order matches the x86_64/asm-generic `struct statfs` (120 bytes). */
+struct syscall_host_statfs {
+    int64_t f_type;
+    int64_t f_bsize;
+    uint64_t f_blocks;
+    uint64_t f_bfree;
+    uint64_t f_bavail;
+    uint64_t f_files;
+    uint64_t f_ffree;
+    int32_t f_fsid[2];
+    int64_t f_namelen;
+    int64_t f_frsize;
+    int64_t f_flags;
+    int64_t f_spare[4];
+};
+
 struct syscall_host_file_ops {
     /* Path/fd calls. Return fd/bytes/length or negative Linux errno. */
     int64_t (*openat)(int dirfd, const char *path, int flags, int mode);
@@ -432,6 +455,27 @@ struct syscall_host_file_ops {
        Return number of fds with non-zero revents, or negative errno. */
     int64_t (*pipe2)(int fds[2], int flags);
     int64_t (*poll)(struct syscall_host_pollfd *fds, uint32_t nfds, int timeout_ms);
+
+    /* Stage 10A: file metadata, links, statfs and utimensat.  A NULL op
+       returns ENOSYS from its handler; linkat historically returns EPERM so
+       userland such as dropbear keeps its fallback behavior. */
+    int64_t (*readlinkat)(int dirfd, const char *path, char *buf,
+                          uint64_t len);
+    int64_t (*mknodat)(int dirfd, const char *path, int mode, uint64_t dev);
+    int64_t (*chmodat)(int dirfd, const char *path, int mode, int flags);
+    int64_t (*fchmod)(int fd, int mode);
+    int64_t (*chownat)(int dirfd, const char *path, uint32_t uid,
+                       uint32_t gid, int flags);
+    int64_t (*fchown)(int fd, uint32_t uid, uint32_t gid);
+    int64_t (*utimensat)(int dirfd, const char *path,
+                         const struct syscall_host_timespec *times,
+                         int flags);
+    int64_t (*statfs)(const char *path, struct syscall_host_statfs *out);
+    int64_t (*fstatfs)(int fd, struct syscall_host_statfs *out);
+    int64_t (*linkat)(int olddirfd, const char *oldpath, int newdirfd,
+                      const char *newpath, int flags);
+    int64_t (*symlinkat)(const char *target, int newdirfd,
+                         const char *linkpath);
 };
 
 void syscall_lab_set_file_ops(const struct syscall_host_file_ops *ops);
