@@ -1898,14 +1898,44 @@ void utimensat_handler(uint64_t regs[6], task_t *current)
 
 void mount_handler(uint64_t regs[6], task_t *current)
 {
+    char source[HOSTFS_PATH_MAX];
+    char target[HOSTFS_PATH_MAX];
+    char fstype[32];
+    const char *type = NULL;
+
     (void)current;
-    hostfs_enosys(regs);
+    if (g_file_ops == NULL || g_file_ops->mount == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    HOSTFS_COPY_PATH_OR_RETURN(regs, (const char *)(uintptr_t)regs[0],
+                               source);
+    HOSTFS_COPY_PATH_OR_RETURN(regs, (const char *)(uintptr_t)regs[1],
+                               target);
+    if (regs[2] != 0U) {
+        if (copy_string_from_user((const char *)(uintptr_t)regs[2],
+                                  fstype, (int)sizeof(fstype)) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+        type = fstype;
+    }
+    regs[0] = (uint64_t)g_file_ops->mount(source, target, type, regs[3]);
 }
 
 void umount2_handler(uint64_t regs[6], task_t *current)
 {
+    char target[HOSTFS_PATH_MAX];
+
     (void)current;
-    hostfs_enosys(regs);
+    if (g_file_ops == NULL || g_file_ops->umount2 == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    HOSTFS_COPY_PATH_OR_RETURN(regs, (const char *)(uintptr_t)regs[0],
+                               target);
+    regs[0] = (uint64_t)g_file_ops->umount2(target,
+                                            (int)(int32_t)regs[1]);
 }
 
 #endif /* KS_ENABLE_FS && !KS_ENABLE_NATIVE_FS */
