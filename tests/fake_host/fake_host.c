@@ -35,6 +35,8 @@ static struct ks_host_task_policy g_task_policy = {
     .umask = 0022U,
 };
 static uint64_t g_fs_base = 0x11110000ULL;
+static bool g_poll_expect_unblocked;
+static bool g_poll_saw_unblocked;
 static uint64_t g_yield_count;
 static uint64_t g_latency_calls;
 static uint64_t g_log_calls;
@@ -1078,6 +1080,11 @@ static int64_t fake_poll(struct ks_host_pollfd *fds, uint32_t nfds,
     int ready = 0;
 
     (void)timeout_ms;
+    if (g_poll_expect_unblocked) {
+        g_poll_saw_unblocked = g_signal.blocked == 0U;
+        g_poll_expect_unblocked = false;
+        return -4; /* EINTR */
+    }
     for (uint32_t i = 0U; i < nfds; i++) {
         int fd = fds[i].fd;
         uint16_t events = fds[i].events;
@@ -2656,6 +2663,46 @@ static void test_epoll(void)
     CHECK((int64_t)invoke_syscall(3, (uint64_t)efd, 0, 0, 0, 0, 0) == 0);
 }
 
+static void test_io_signal_mask(void)
+{
+    uint64_t saved_blocked;
+    const uint64_t mask = 1ULL << 16U; /* SIGCHLD */
+    int efd;
+    int epfd;
+
+    efd = (int)invoke_syscall(290, 0U, 0U, 0, 0, 0, 0);
+    CHECK(efd >= 3);
+    epfd = (int)invoke_syscall(291, 0U, 0, 0, 0, 0, 0);
+    CHECK(epfd >= 3);
+    CHECK((int64_t)invoke_syscall(233, (uint64_t)epfd, 99U,
+                                  (uint64_t)efd, 0U, 0, 0) == -EINVAL);
+    CHECK((int64_t)invoke_syscall(290, 0U, 0x10000U,
+                                  0, 0, 0, 0) == -EINVAL);
+    CHECK((int64_t)invoke_syscall(291, 0x10000U, 0, 0, 0, 0, 0) == -EINVAL);
+    CHECK((int64_t)invoke_syscall(3, (uint64_t)epfd, 0, 0, 0, 0, 0) == 0);
+    CHECK((int64_t)invoke_syscall(3, (uint64_t)efd, 0, 0, 0, 0, 0) == 0);
+
+    saved_blocked = g_signal.blocked;
+    g_signal.blocked = mask;
+    g_poll_saw_unblocked = false;
+    g_poll_expect_unblocked = true;
+    CHECK((int64_t)invoke_syscall(
+              270, 0U, 0U, 0U, 0U, 0U,
+              (uint64_t)(uintptr_t)(g_umem + 0x900U)) == -EINTR);
+    CHECK(g_poll_saw_unblocked);
+    CHECK(g_signal.blocked == mask);
+
+    g_poll_saw_unblocked = false;
+    g_poll_expect_unblocked = true;
+    CHECK((int64_t)invoke_syscall(
+              271, 0U, 0U, 0U,
+              (uint64_t)(uintptr_t)(g_umem + 0x900U),
+              0, 0) == -EINTR);
+    CHECK(g_poll_saw_unblocked);
+    CHECK(g_signal.blocked == mask);
+    g_signal.blocked = saved_blocked;
+}
+
 static void test_ioctl(void)
 {
     struct ks_host_termios *t =
@@ -2886,6 +2933,7 @@ static int run_smoke(void)
     test_pipe_poll_iovec();
     test_eventfd();
     test_epoll();
+    test_io_signal_mask();
     test_ioctl();
     test_sleep();
     test_sigaltstack();
