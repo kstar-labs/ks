@@ -39,7 +39,7 @@
 
 .section .text
 .code64
-.extern syscall_handler
+.extern ks_handler
 .extern sched_check_and_yield_from_trap
 
 /*
@@ -112,7 +112,7 @@ FUNCS(syscall_entry)
      */
     sti
     movq    %rsp, %rdi              /* 第一个参数：trap_frame_t * */
-    call    syscall_handler
+    call    ks_handler
 
     /*
      * 恢复寄存器之前重新关中断：接下来的 sched_check_and_yield 和
@@ -135,12 +135,12 @@ FUNCS(syscall_entry)
      * sched_check_and_yield()：用户现场已完整保存在 frame 里，在任务自己的
      * 内核栈上切换无副作用。
      *
-     * 这里**不**调 signal_deliver_from_trap()：syscall_handler() 收尾已经调过
+     * 这里**不**调 signal_deliver_from_trap()：ks_handler() 收尾已经调过
      * deliver_pending_signals()（kernel/linux/syscall.c），重复调用是空操作；
      * aarch64 的 syscall 出口同样只有调度这一条。用户态缺页那条路走的是
      * isr_common_stub，那里的 signal_deliver_from_trap 才是必需的。
      *
-     * %rsp 此刻仍是 trap_frame_t*（与上面 call syscall_handler 前同一个值，
+     * %rsp 此刻仍是 trap_frame_t*（与上面 call ks_handler 前同一个值，
      * 中间没有额外的 push/pop），且满足 SysV 的 16 字节对齐。
      *
      * 中断状态：SYSCALL 由 MSR_SFMASK 清 IF，本行执行时 IF=0，
@@ -166,7 +166,7 @@ FUNCS(syscall_entry)
     popq    %rdx
     popq    %rcx                    /* 恢复原始 RCX */
     popq    %rbx
-    popq    %rax                    /* 返回值（已被 syscall_handler 设置） */
+    popq    %rax                    /* 返回值（已被 ks_handler 设置） */
     
     /* 跳过 vector 和 error_code */
     addq    $16, %rsp

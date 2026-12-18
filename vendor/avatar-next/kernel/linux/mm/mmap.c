@@ -11,8 +11,8 @@
 */
 #include "linux/syscall.h"
 #include "linux/syscall_internal.h"
-#include "linux/syscall_lab_config.h"
-#if SYSCALL_LAB_ENABLE_FS
+#include "linux/ks_config.h"
+#if KS_ENABLE_FS
 #include "linux/fs/fd/fd_pool.h"
 #include "fs/vfs.h"
 #include "driver/npu.h"
@@ -188,10 +188,10 @@ uint64_t sys_munmap(uint64_t addr, uint64_t len)
    所以调用方 `return (uint64_t)(int64_t)rc;` 对两种情况都对。
 */
 /*
- * syscall-lab stage 2: helper is only used by the file-backed mmap branch.
+ * ks stage 2: helper is only used by the file-backed mmap branch.
  * It stays compiled with the fs gate; original body untouched.
  */
-#if SYSCALL_LAB_ENABLE_FS
+#if KS_ENABLE_FS
 static int map_contiguous_buf(task_t *current, void *pgd, uint64_t map_addr, uint64_t map_size, uint64_t pa,
                               uint64_t flags, const char *tag, int fd, uint64_t handle)
 {
@@ -227,9 +227,9 @@ static int map_contiguous_buf(task_t *current, void *pgd, uint64_t map_addr, uin
     sync_shared_mmap_next(current, map_addr + map_size);
     return 0;
 }
-#endif /* SYSCALL_LAB_ENABLE_FS */
+#endif /* KS_ENABLE_FS */
 
-#if defined(PLATFORM_K3) && SYSCALL_LAB_ENABLE_FS
+#if defined(PLATFORM_K3) && KS_ENABLE_FS
 /*
    把 TCM 的逻辑连续窗口映射进用户地址空间。
 
@@ -324,7 +324,7 @@ uint64_t sys_mmap(uint64_t addr, uint64_t len, int prot, int flags, int fd, uint
 {
     /* 保护属性本身尚未实现；prot 目前只用于调试日志。 */
     (void)prot;
-#if !SYSCALL_LAB_ENABLE_FS
+#if !KS_ENABLE_FS
     (void)fd;
     (void)offset;
 #endif
@@ -335,10 +335,10 @@ uint64_t sys_mmap(uint64_t addr, uint64_t len, int prot, int flags, int fd, uint
     }
 
     /*
-     * syscall-lab stage 2: file-backed mmap needs host fd/VFS and driver
-     * mappings. Original branch kept below; enable SYSCALL_LAB_ENABLE_FS.
+     * ks stage 2: file-backed mmap needs host fd/VFS and driver
+     * mappings. Original branch kept below; enable KS_ENABLE_FS.
      */
-#if SYSCALL_LAB_ENABLE_FS
+#if KS_ENABLE_FS
     /* ── 文件映射(ld.so 用于映射 .so 段)───────────────────── */
     if (!(flags & MAP_ANONYMOUS)) {
         if (len == 0)
@@ -589,7 +589,7 @@ uint64_t sys_mmap(uint64_t addr, uint64_t len, int prot, int flags, int fd, uint
 #else
     if (!(flags & MAP_ANONYMOUS))
         return (uint64_t)(int64_t)-ENOSYS;
-#endif /* SYSCALL_LAB_ENABLE_FS */
+#endif /* KS_ENABLE_FS */
 
     if (len == 0) {
         return (uint64_t)(int64_t)-EINVAL;

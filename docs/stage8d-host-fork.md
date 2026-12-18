@@ -6,7 +6,7 @@ Stage 8D 把 host task port 扩成可用于进程生命周期的边界：`clone_
 
 ## host task port
 
-[`syscall_host.h`](../vendor/avatar-next/include/syscall_host.h) 新增：
+[`ks_host.h`](../vendor/avatar-next/include/ks_host.h) 新增：
 
 ```c
 int (*clone_current)(uint64_t flags, void *frame);
@@ -14,17 +14,17 @@ int (*wait_child)(int pid, int options, int *exit_code,
                   uint64_t *utime_ns, uint64_t *stime_ns);
 ```
 
-[`syscall_host_task.c`](../vendor/avatar-next/kernel/linux/syscall_host_task.c)
-提供 `syscall_lab_clone_current()` / `syscall_lab_wait_child()`；未注册时返回
+[`ks_host_task.c`](../vendor/avatar-next/kernel/linux/ks_host_task.c)
+提供 `ks_clone_current()` / `ks_wait_child()`；未注册时返回
 `-ENOSYS`。
 
 ## 库侧
 
 - 配置中的 `PROC_CREATE` 在 host 模式不再要求 native task/mm；native 模式仍
-  要求 `NATIVE_TASK + MM`。kt-demo 以 `-DSYSCALL_LAB_ENABLE_PROC_CREATE=1`
+  要求 `NATIVE_TASK + MM`。kt-demo 以 `-DKS_ENABLE_PROC_CREATE=1`
   构建库；
 - `syscall.c` 的 `clone` case 在 host 模式调用 `host_clone_handler()`；
-- `syscall_host_core.c`：
+- `ks_host_core.c`：
   - `host_clone_handler()` 把 flags 和 trap frame 交给宿主，父进程返回子 PID；
   - `wait_handler()` 调用 host `wait_child`，把原始退出码编码成 Linux wait
     status（`exit_code << 8`），并复制 18 个 u64 的 rusage（utime/stime 纳秒

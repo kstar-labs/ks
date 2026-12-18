@@ -6,23 +6,23 @@ Stage 8B 给 host task port 增加可阻塞的单调时间睡眠，并用它接�
 
 ## host task port
 
-[`syscall_host.h`](../vendor/avatar-next/include/syscall_host.h) 的
-`struct syscall_host_task_ops` 新增：
+[`ks_host.h`](../vendor/avatar-next/include/ks_host.h) 的
+`struct ks_host_task_ops` 新增：
 
 ```c
 int (*sleep_until_ns)(uint64_t deadline_ns);
 ```
 
-[`syscall_host_task.c`](../vendor/avatar-next/kernel/linux/syscall_host_task.c)
-提供 `syscall_lab_sleep_until_ns()` 包装；宿主未注册时返回 `-ENOSYS`。
+[`ks_host_task.c`](../vendor/avatar-next/kernel/linux/ks_host_task.c)
+提供 `ks_sleep_until_ns()` 包装；宿主未注册时返回 `-ENOSYS`。
 
 ## 库侧实现
 
-[`syscall_host_core.c`](../vendor/avatar-next/kernel/linux/syscall_host_core.c)：
+[`ks_host_core.c`](../vendor/avatar-next/kernel/linux/ks_host_core.c)：
 
 - `nanosleep`：
   - 复制并校验用户 `timespec`；
-  - `deadline = syscall_lab_monotonic_ns() + duration`，调用 host
+  - `deadline = ks_monotonic_ns() + duration`，调用 host
     `sleep_until_ns`；
   - 成功后写回 `{0,0}` 的 remaining；
 - `clock_nanosleep`：

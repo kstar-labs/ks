@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-#include "syscall_lab.h"
+#include "ks.h"
 
 extern int stb_run_smoke(void);
 

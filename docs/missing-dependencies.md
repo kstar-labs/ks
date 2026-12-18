@@ -63,7 +63,7 @@
 
 - `kernel/linux/**`：Linux ABI personality 的实现（48 个 C/H，约 17.8k 行）；
 - `include/linux/**`；
-- `include/syscall_abi.h` 和三个架构的 `syscall_abi.h`；
+- `include/ks_abi.h` 和三个架构的 `ks_abi.h`；
 - `boot/x86_64/syscall_wrapper.S`；
 - `docs/SYSCALL_IMPLEMENTATION.md` 及 x86 syscall 栈 bugfix 记录。
 
@@ -93,7 +93,7 @@ exception.h
 types.h
 ```
 
-其中 `include/syscall_abi.h` 和 `syscall_wrapper.S` 依赖 `trap_frame_t`、架构异常
+其中 `include/ks_abi.h` 和 `syscall_wrapper.S` 依赖 `trap_frame_t`、架构异常
 入口、per-CPU `cpu_t` scratch 栈、GDT/TSS 与 SYSCALL/SYSRET 初始化。demo 目前已有
 ring3/SYSCALL/iret 和 per-process root，但 TSS/syscall 栈仍是 CPU0 全局状态，也还没有
 signal frame、用户异常恢复和 per-CPU syscall 栈。

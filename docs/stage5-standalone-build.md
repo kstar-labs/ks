@@ -29,11 +29,11 @@ Makefile 中的 `LIB_SOURCES` 是当前最小库的源文件清单：
 
 - `kernel/linux/syscall.c`
 - `kernel/linux/syscall_trace.c`
-- `kernel/linux/syscall_host_memory.c`
-- `kernel/linux/syscall_host_system.c`
-- `kernel/linux/syscall_host_task.c`
-- `kernel/linux/syscall_host_core.c`
-- `kernel/linux/syscall_host_log.c`
+- `kernel/linux/ks_host_memory.c`
+- `kernel/linux/ks_host_system.c`
+- `kernel/linux/ks_host_task.c`
+- `kernel/linux/ks_host_core.c`
+- `kernel/linux/ks_host_log.c`
 - `kernel/linux/mm/pmap_compat.c`
 
 native `kernel/linux/core`、fs、io、mm/brk、mm/mmap、net、exec 均由 feature gate
@@ -70,7 +70,7 @@ native `kernel/linux/core`、fs、io、mm/brk、mm/mmap、net、exec 均由 feat
 
 FS 关闭时，`syscall.c` 对 Linux `write` 增加 host console 路径：
 
-- fd 1/2 通过 `syscall_lab_log_write()` 输出；
+- fd 1/2 通过 `ks_log_write()` 输出；
 - 其他 fd 返回 `-EBADF`；
 - 用户指针经 `copy_from_user_bytes()`，坏指针返回 `-EFAULT`；
 - host 未注册 raw write 时返回 `-ENOSYS`。
@@ -78,19 +78,19 @@ FS 关闭时，`syscall.c` 对 Linux `write` 增加 host console 路径：
 ### 2. TLS 更新归宿主 task op
 
 `arch_prctl(ARCH_SET_FS)` 不再直接执行 `wrmsr`，只调用
-`syscall_lab_set_current_fs_base()`。真实宿主负责写 IA32_FS_BASE / 上下文切换；
+`ks_set_current_fs_base()`。真实宿主负责写 IA32_FS_BASE / 上下文切换；
 fake host 在用户态可以安全测试 SET/GET。
 
 ### 3. 私有 ABI 默认关闭
 
-`SYSCALL_LAB_ENABLE_AVATAR_ABI` 默认 0，私有 `SYS_*` 号段不再进入主 switch。
+`KS_ENABLE_AVATAR_ABI` 默认 0，私有 `SYS_*` 号段不再进入主 switch。
 原始私有实现仍留在条件块里，Linux syscall 号仍按原路径分发。
 
 ### 4. 公共 convenience header
 
-[`include/syscall_lab.h`](../vendor/avatar-next/include/syscall_lab.h) 统一引入：
+[`include/ks.h`](../vendor/avatar-next/include/ks.h) 统一引入：
 host ops、`trap_frame` ABI 访问器、canonical syscall 号/errno（当前由
-`linux/syscall_internal.h` 提供）、feature gates 和 `syscall_handler()`。
+`linux/syscall_internal.h` 提供）、feature gates 和 `ks_handler()`。
 
 ## smoke test 覆盖
 
@@ -112,9 +112,9 @@ fake host 共 **60 checks**：
 另外验证了：
 
 - 默认 log level=3 的编译和测试通过；
-- `SYSCALL_LAB_LOG_LEVEL=4`（debug/strace）编译并测试通过；
-- `SYSCALL_LAB_ENABLE_AVATAR_ABI=1` 编译并测试通过；
-- `SYSCALL_LAB_ENABLE_NATIVE_TASK=1`、FS/MM/NET/EXEC 关闭时，原始
+- `KS_LOG_LEVEL=4`（debug/strace）编译并测试通过；
+- `KS_ENABLE_AVATAR_ABI=1` 编译并测试通过；
+- `KS_ENABLE_NATIVE_TASK=1`、FS/MM/NET/EXEC 关闭时，原始
   `syscall.c`/core 文件仍能通过 `-Werror` 编译。
 
 ## 审计

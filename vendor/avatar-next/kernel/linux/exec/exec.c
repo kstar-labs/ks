@@ -28,7 +28,7 @@
 #include "string.h"
 #include "arch.h"
 #include "exception.h"
-#include "syscall_abi.h"
+#include "ks_abi.h"
 #include "task/task.h"
 #include "task/switch.h"
 #include "mm/elf_image.h"
@@ -576,7 +576,7 @@ int task_execve(const char *pathname, uint8_t *file_data, uint64_t file_size, ui
        内核任务：没有 trap frame, 直接进入用户态, 不返回。
     */
     if (frame != NULL) {
-        syscall_abi_reset_frame_for_exec(frame, exec_entry, user_sp);
+        ks_abi_reset_frame_for_exec(frame, exec_entry, user_sp);
         arch_irq_restore(irq_flags);
 
         /*

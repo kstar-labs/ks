@@ -7,31 +7,31 @@ TTY/ioctl 接回 host-backed 库。核心入口已完成；信号唤醒/`EINTR`�
 
 ## host API
 
-[`syscall_host.h`](../vendor/avatar-next/include/syscall_host.h) 已增加：
+[`ks_host.h`](../vendor/avatar-next/include/ks_host.h) 已增加：
 
 ```c
-struct syscall_host_pollfd {
+struct ks_host_pollfd {
     int32_t fd;
     uint16_t events;
     uint16_t revents;
 };
 
-struct syscall_host_termios {
+struct ks_host_termios {
     uint32_t c_iflag, c_oflag, c_cflag, c_lflag;
     uint8_t c_line;
     uint8_t c_cc[19];
 };
 
-struct syscall_host_winsize {
+struct ks_host_winsize {
     uint16_t ws_row, ws_col, ws_xpixel, ws_ypixel;
 };
 
-struct syscall_host_epoll_event {
+struct ks_host_epoll_event {
     uint32_t events;
     uint64_t data;
 };
 
-struct syscall_host_dirent64 {
+struct ks_host_dirent64 {
     uint64_t d_ino;
     int64_t d_off;
     uint16_t d_reclen;
@@ -40,8 +40,8 @@ struct syscall_host_dirent64 {
 };
 ```
 
-以及 `SYSCALL_LAB_POLL*`、`SYSCALL_LAB_F_*`、`SYSCALL_LAB_FD_CLOEXEC`、
-`SYSCALL_LAB_DIRENT64_RECLEN()` 等常量/宏。`struct syscall_host_file_ops` 新增：
+以及 `KS_POLL*`、`KS_F_*`、`KS_FD_CLOEXEC`、
+`KS_DIRENT64_RECLEN()` 等常量/宏。`struct ks_host_file_ops` 新增：
 
 ```c
 int64_t (*fcntl)(int fd, int cmd, uint64_t arg);
@@ -51,20 +51,20 @@ int64_t (*ioctl)(int fd, uint32_t request, void *kbuf, uint64_t len);
 int64_t (*epoll_create1)(int flags);
 int64_t (*epoll_ctl)(int epfd, int op, int fd, uint32_t events,
                      uint64_t data);
-int64_t (*epoll_pwait)(int epfd, struct syscall_host_epoll_event *events,
+int64_t (*epoll_pwait)(int epfd, struct ks_host_epoll_event *events,
                        int maxevents, int timeout_ms);
 int64_t (*pipe2)(int fds[2], int flags);
-int64_t (*poll)(struct syscall_host_pollfd *fds, uint32_t nfds,
+int64_t (*poll)(struct ks_host_pollfd *fds, uint32_t nfds,
                 int timeout_ms);
 ```
 
-以及 `SYSCALL_LAB_EFD_*` 常量。`getdents64` 在宿主维护目录位置，向内核 buffer
+以及 `KS_EFD_*` 常量。`getdents64` 在宿主维护目录位置，向内核 buffer
 填 Linux dirent64 记录；库负责用户 buffer copy。`pipe2`/`poll` 的语义与上一次
 提交相同。
 
 ## 库侧实现
 
-[`syscall_host_fs.c`](../vendor/avatar-next/kernel/linux/syscall_host_fs.c)：
+[`ks_host_fs.c`](../vendor/avatar-next/kernel/linux/ks_host_fs.c)：
 
 - 原来的 `read`/`write` 拆成内部 `hostfs_read_user()` / `hostfs_write_user()`；
 - `readv`/`writev`：逐项 copy `kernel_iovec`，限制 `iovcnt <= 1024`；
@@ -132,7 +132,7 @@ int64_t (*poll)(struct syscall_host_pollfd *fds, uint32_t nfds,
 - 用户测试在 ramfs 文件上增加 `pwrite64`/`pread64` 和
   `F_GETFD/F_SETFD/F_GETFL/F_DUPFD_CLOEXEC/F_SETFL`；
 - 用户测试打开 `/tmp` 和 `/ext4/` 目录做 `getdents64`，分别找到
-  `syscall_lab_fs` 和 `lwext4_test`，并验证 ext4 目录 `fstat` 的 `S_IFDIR`；
+  `ks_fs` 和 `lwext4_test`，并验证 ext4 目录 `fstat` 的 `S_IFDIR`；
 - pipe/poll 测试仍然覆盖 `writev -> poll(POLLIN) -> readv`、2 ms 超时、
   writer 关闭后的 HUP 和 read 返回 0；
 - eventfd 测试覆盖普通 counter 读写、poll(POLLIN)、EFD_SEMAPHORE 逐次读取 1 和

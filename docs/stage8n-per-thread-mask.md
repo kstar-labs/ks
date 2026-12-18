@@ -24,7 +24,7 @@ void (*signal_saved_mask_set)(uint64_t mask);
 
 ## 库侧
 
-[`syscall_host_core.c`](../vendor/avatar-next/kernel/linux/syscall_host_core.c)：
+[`ks_host_core.c`](../vendor/avatar-next/kernel/linux/ks_host_core.c)：
 
 - `rt_sigprocmask` 读写当前离线 task mask；
 - `rt_sigpending` 返回 `pending & current_mask`，并过滤 target 不是当前 task 的

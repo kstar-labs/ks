@@ -7,15 +7,15 @@ pending 信号。当前接通 `rt_sigaction`、`rt_sigprocmask`、`rt_sigpending
 
 ## host task port
 
-[`syscall_host.h`](../vendor/avatar-next/include/syscall_host.h) 新增：
+[`ks_host.h`](../vendor/avatar-next/include/ks_host.h) 新增：
 
 ```c
-struct syscall_host_sigaction {
+struct ks_host_sigaction {
     uint64_t handler, flags, restorer, mask;
 };
 
-struct syscall_host_signal_state {
-    struct syscall_host_sigaction actions[SYSCALL_LAB_NSIG];
+struct ks_host_signal_state {
+    struct ks_host_sigaction actions[KS_NSIG];
     uint64_t pending;
     uint64_t blocked;
     uint64_t saved_blocked;
@@ -26,16 +26,16 @@ struct syscall_host_signal_state {
 以及 task ops：
 
 ```c
-struct syscall_host_signal_state *(*signal_state)(void);
+struct ks_host_signal_state *(*signal_state)(void);
 int (*send_signal)(int pid, int tid, int sig);
 ```
 
-`syscall_lab_signal_state()` / `syscall_lab_send_signal()` 包装未注册时返回
+`ks_signal_state()` / `ks_send_signal()` 包装未注册时返回
 `NULL` / `-ENOSYS`。
 
 ## 库侧
 
-[`syscall_host_core.c`](../vendor/avatar-next/kernel/linux/syscall_host_core.c)：
+[`ks_host_core.c`](../vendor/avatar-next/kernel/linux/ks_host_core.c)：
 
 - `rt_sigaction`：
   - 校验 sigsetsize=8、sig 范围及 SIGKILL/SIGSTOP；
@@ -56,14 +56,14 @@ int (*send_signal)(int pid, int tid, int sig);
   - 栈写入失败时回滚 pending/blocked；
   - 当前仅 x86_64 实现帧构建，且 restorer 使用用户提供的 sa_restorer（宿主的
     sigret_page 为 0 时会回滚投递）；
-- `syscall.c` 在 host 模式、`syscall_abi_set_ret` 之后调用
+- `syscall.c` 在 host 模式、`ks_abi_set_ret` 之后调用
   `deliver_pending_signals(NULL, frame)`。
 
 ## kt-demo 宿主
 
 [`host/user_mode.c`](../host/user_mode.c)：
 
-- `struct user_mode_process` 增加 `syscall_host_signal_state signals`；
+- `struct user_mode_process` 增加 `ks_host_signal_state signals`；
 - `host_signal_state()` 返回当前用户进程的信号状态；
 - `host_send_signal`：
   - `tid==0` 时按 kill 语义支持 pid>0 / pid==0（当前进程）/ pid==-1（所有

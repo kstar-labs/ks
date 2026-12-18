@@ -5,11 +5,11 @@ Stage 1 后，虽然 FS/FD/IO 和 NET 的 syscall case 已经关闭，但 active
 
 ## 新增开关
 
-[`syscall_lab_config.h`](../vendor/avatar-next/kernel/linux/syscall_lab_config.h)：
+[`ks_config.h`](../vendor/avatar-next/kernel/linux/ks_config.h)：
 
 ```c
-#define SYSCALL_LAB_ENABLE_PROC_CREATE 0  /* clone/fork/vfork */
-#define SYSCALL_LAB_ENABLE_EXEC        0  /* execve/execveat + kernel/linux/exec */
+#define KS_ENABLE_PROC_CREATE 0  /* clone/fork/vfork */
+#define KS_ENABLE_EXEC        0  /* execve/execveat + kernel/linux/exec */
 ```
 
 当前阶段 dependency：
@@ -27,24 +27,24 @@ NET         -> FS
 ### `core/proc_lifecycle.c`
 
 - FS/FD/net/exec include 全部按开关包住，原 include 保留；
-- `sys_exit()` 里的 fd 清理循环用 `SYSCALL_LAB_ENABLE_FS` 包住；FS 关闭时把 fd
+- `sys_exit()` 里的 fd 清理循环用 `KS_ENABLE_FS` 包住；FS 关闭时把 fd
   释放留给 host，exit 的其余流程继续保留；
 - `exec_copy_vector()`、`execve_common()`、`sys_execve()`、execve/execveat handler
-  用 `SYSCALL_LAB_ENABLE_EXEC` 包住；
+  用 `KS_ENABLE_EXEC` 包住；
 - `clone_handler()`（fork/vfork/pthread 线程创建）用
-  `SYSCALL_LAB_ENABLE_PROC_CREATE` 包住；
+  `KS_ENABLE_PROC_CREATE` 包住；
 - 原始实现没有删除。
 
 ### `kernel/linux/exec/`
 
-`SYSCALL_LAB_ENABLE_EXEC=0` 时，`kernel/linux/exec/` 和 `include/linux/exec.h` 不再
+`KS_ENABLE_EXEC=0` 时，`kernel/linux/exec/` 和 `include/linux/exec.h` 不再
 属于 active library source set。`execve/execveat` 在 `syscall.c` 的 case 也不再编入，
 会走 default 返回 `-ENOSYS`。
 
 ### `mm/mmap.c`
 
 - 文件映射路径依赖 fd/VFS/设备映射，整个 `!(flags & MAP_ANONYMOUS)` 分支用
-  `SYSCALL_LAB_ENABLE_FS` 包住；
+  `KS_ENABLE_FS` 包住；
 - FS 关闭时，非匿名 `mmap` 返回 `-ENOSYS`，匿名映射继续保留；
 - `fd_pool`、`fs/vfs`、`driver/npu`、`rt/worker`、`driver/tcm` include 随 FS 关闭；
 - TCM 映射 helper 也用 FS 开关包住；

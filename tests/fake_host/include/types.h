@@ -1,7 +1,7 @@
 /*
    SPDX-License-Identifier: MIT
 
-   Minimal x86_64 host C type contract for the syscall-lab fake host.
+   Minimal x86_64 host C type contract for the ks fake host.
 
    Real hosts (kt-demo etc.) provide their own type definitions. This header
    exists so the library can be compiled standalone under -nostdinc.

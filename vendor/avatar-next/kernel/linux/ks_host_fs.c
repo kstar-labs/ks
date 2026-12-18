@@ -3,32 +3,32 @@
 
    Host-backed file/fd syscall frontend (Stage 7).
 
-   When SYSCALL_LAB_ENABLE_FS=1 and SYSCALL_LAB_ENABLE_NATIVE_FS=0, the
+   When KS_ENABLE_FS=1 and KS_ENABLE_NATIVE_FS=0, the
    avatar-next fs/io tree is not compiled. These handlers keep the original
    syscall switch and implement the file ABI through
-   struct syscall_host_file_ops. The host owns the per-process fd table,
+   struct ks_host_file_ops. The host owns the per-process fd table,
    path resolution, console/file objects and filesystem backend.
 
    User pointers are handled here through the host memory port. Paths and
    data buffers passed to the host are kernel addresses.
 */
-#include "linux/syscall_lab_config.h"
+#include "linux/ks_config.h"
 
-#include "syscall_host.h"
+#include "ks_host.h"
 #include "linux/syscall_internal.h"
-#include "linux/syscall_host_fs.h"
-#include "syscall_lab_string.h"
+#include "linux/ks_host_fs.h"
+#include "ks_string.h"
 
 #include "fs/kernel_stat.h"
 
-static const struct syscall_host_file_ops *g_file_ops;
+static const struct ks_host_file_ops *g_file_ops;
 
-void syscall_lab_set_file_ops(const struct syscall_host_file_ops *ops)
+void ks_set_file_ops(const struct ks_host_file_ops *ops)
 {
     g_file_ops = ops;
 }
 
-#if SYSCALL_LAB_ENABLE_FS && !SYSCALL_LAB_ENABLE_NATIVE_FS
+#if KS_ENABLE_FS && !KS_ENABLE_NATIVE_FS
 
 #define HOSTFS_PATH_MAX 512
 #define HOSTFS_IO_CHUNK 1024
@@ -56,10 +56,10 @@ _Static_assert(sizeof(struct hostfs_epoll_event_abi) == 16U,
                "epoll_event ABI layout mismatch");
 #endif
 
-_Static_assert(sizeof(struct syscall_host_pollfd) == 8U,
+_Static_assert(sizeof(struct ks_host_pollfd) == 8U,
                "Linux pollfd ABI must be 8 bytes");
-_Static_assert(__builtin_offsetof(struct syscall_host_dirent64, d_name) ==
-                   SYSCALL_LAB_DIRENT64_HEADER_SIZE,
+_Static_assert(__builtin_offsetof(struct ks_host_dirent64, d_name) ==
+                   KS_DIRENT64_HEADER_SIZE,
                "Linux dirent64 header ABI mismatch");
 
 static void hostfs_enosys(uint64_t regs[6])
@@ -84,20 +84,20 @@ static int hostfs_open_flags_from_user(int flags)
        asm-generic/x86_64 values. */
     int out = flags & ~(040000 | 0100000 | 0200000 | 0400000);
     if (flags & 040000)
-        out |= SYSCALL_LAB_O_DIRECTORY;
+        out |= KS_O_DIRECTORY;
     if (flags & 0100000)
-        out |= SYSCALL_LAB_O_NOFOLLOW;
+        out |= KS_O_NOFOLLOW;
     if (flags & 0200000)
-        out |= SYSCALL_LAB_O_DIRECT;
+        out |= KS_O_DIRECT;
     if (flags & 0400000)
-        out |= SYSCALL_LAB_O_LARGEFILE;
+        out |= KS_O_LARGEFILE;
     return out;
 #else
     return flags;
 #endif
 }
 
-static int hostfs_stat_to_user(const struct syscall_host_stat *hs, void *ubuf)
+static int hostfs_stat_to_user(const struct ks_host_stat *hs, void *ubuf)
 {
     struct kernel_stat kst;
 
@@ -250,7 +250,7 @@ void lseek_handler(uint64_t regs[6], task_t *current)
 
 void fstat_handler(uint64_t regs[6], task_t *current)
 {
-    struct syscall_host_stat hs;
+    struct ks_host_stat hs;
     int64_t rc;
 
     (void)current;
@@ -273,7 +273,7 @@ void fstat_handler(uint64_t regs[6], task_t *current)
 void newfstatat_handler(uint64_t regs[6], task_t *current)
 {
     char path[HOSTFS_PATH_MAX];
-    struct syscall_host_stat hs;
+    struct ks_host_stat hs;
     int64_t rc;
 
     (void)current;
@@ -298,7 +298,7 @@ void newfstatat_handler(uint64_t regs[6], task_t *current)
     regs[0] = 0;
 }
 
-static void hostfs_statfs_to_kernel(const struct syscall_host_statfs *h,
+static void hostfs_statfs_to_kernel(const struct ks_host_statfs *h,
                                    struct kernel_statfs *k)
 {
     k->f_type = h->f_type;
@@ -320,12 +320,12 @@ static void hostfs_statfs_to_kernel(const struct syscall_host_statfs *h,
 void hostfs_statfs_handler(uint64_t regs[6], uint64_t syscall_num)
 {
     char path[HOSTFS_PATH_MAX];
-    struct syscall_host_statfs hs;
+    struct ks_host_statfs hs;
     struct kernel_statfs ks;
     int64_t rc;
     bool is_path = syscall_num == 43U || syscall_num == 137U;
 
-    _Static_assert(sizeof(struct syscall_host_statfs) ==
+    _Static_assert(sizeof(struct ks_host_statfs) ==
                        sizeof(struct kernel_statfs),
                    "host statfs ABI mismatch");
     if (g_file_ops == NULL) {
@@ -637,14 +637,14 @@ static int64_t hostfs_pread_user(int fd, char *ubuf, uint64_t count,
         g_file_ops->read == NULL)
         return -ENOSYS;
 
-    saved = g_file_ops->lseek(fd, 0, SYSCALL_LAB_SEEK_CUR);
+    saved = g_file_ops->lseek(fd, 0, KS_SEEK_CUR);
     if (saved < 0)
         return saved;
-    rc = g_file_ops->lseek(fd, offset, SYSCALL_LAB_SEEK_SET);
+    rc = g_file_ops->lseek(fd, offset, KS_SEEK_SET);
     if (rc < 0)
         return rc;
     rc = hostfs_read_user(fd, ubuf, count);
-    restore = g_file_ops->lseek(fd, saved, SYSCALL_LAB_SEEK_SET);
+    restore = g_file_ops->lseek(fd, saved, KS_SEEK_SET);
     if (rc < 0)
         return rc;
     if (restore < 0)
@@ -669,14 +669,14 @@ static int64_t hostfs_pwrite_user(int fd, const char *ubuf, uint64_t count,
         g_file_ops->write == NULL)
         return -ENOSYS;
 
-    saved = g_file_ops->lseek(fd, 0, SYSCALL_LAB_SEEK_CUR);
+    saved = g_file_ops->lseek(fd, 0, KS_SEEK_CUR);
     if (saved < 0)
         return saved;
-    rc = g_file_ops->lseek(fd, offset, SYSCALL_LAB_SEEK_SET);
+    rc = g_file_ops->lseek(fd, offset, KS_SEEK_SET);
     if (rc < 0)
         return rc;
     rc = hostfs_write_user(fd, ubuf, count);
-    restore = g_file_ops->lseek(fd, saved, SYSCALL_LAB_SEEK_SET);
+    restore = g_file_ops->lseek(fd, saved, KS_SEEK_SET);
     if (rc < 0)
         return rc;
     if (restore < 0)
@@ -914,7 +914,7 @@ void symlinkat_handler(uint64_t regs[6], task_t *current)
         target, (int)(int32_t)regs[1], linkpath);
 }
 
-static void hostfs_termios_to_kernel(const struct syscall_host_termios *h,
+static void hostfs_termios_to_kernel(const struct ks_host_termios *h,
                                      struct kernel_termios *k)
 {
     k->c_iflag = h->c_iflag;
@@ -926,7 +926,7 @@ static void hostfs_termios_to_kernel(const struct syscall_host_termios *h,
 }
 
 static void hostfs_termios_from_kernel(const struct kernel_termios *k,
-                                       struct syscall_host_termios *h)
+                                       struct ks_host_termios *h)
 {
     h->c_iflag = k->c_iflag;
     h->c_oflag = k->c_oflag;
@@ -956,17 +956,17 @@ void ioctl_handler(uint64_t regs[6], task_t *current)
             hostfs_enosys(regs);
             return;
         }
-        flags = g_file_ops->fcntl(fd, SYSCALL_LAB_F_GETFL, 0U);
+        flags = g_file_ops->fcntl(fd, KS_F_GETFL, 0U);
         if (flags < 0) {
             regs[0] = (uint64_t)flags;
             return;
         }
         if (on)
-            flags |= SYSCALL_LAB_O_NONBLOCK;
+            flags |= KS_O_NONBLOCK;
         else
-            flags &= ~SYSCALL_LAB_O_NONBLOCK;
+            flags &= ~KS_O_NONBLOCK;
         regs[0] = (uint64_t)g_file_ops->fcntl(fd,
-                                              SYSCALL_LAB_F_SETFL,
+                                              KS_F_SETFL,
                                               (uint64_t)flags);
         return;
     }
@@ -976,8 +976,8 @@ void ioctl_handler(uint64_t regs[6], task_t *current)
         return;
     }
 
-    if (request == SYSCALL_LAB_TCGETS) {
-        struct syscall_host_termios ht;
+    if (request == KS_TCGETS) {
+        struct ks_host_termios ht;
         struct kernel_termios kt;
         int64_t rc;
 
@@ -997,11 +997,11 @@ void ioctl_handler(uint64_t regs[6], task_t *current)
         regs[0] = 0;
         return;
     }
-    if (request == SYSCALL_LAB_TCSETS ||
-        request == SYSCALL_LAB_TCSETSW ||
-        request == SYSCALL_LAB_TCSETSF) {
+    if (request == KS_TCSETS ||
+        request == KS_TCSETSW ||
+        request == KS_TCSETSF) {
         struct kernel_termios kt;
-        struct syscall_host_termios ht;
+        struct ks_host_termios ht;
 
         if (uarg == NULL ||
             copy_from_user_bytes(uarg, &kt, sizeof(kt)) < 0) {
@@ -1014,8 +1014,8 @@ void ioctl_handler(uint64_t regs[6], task_t *current)
                                               sizeof(ht));
         return;
     }
-    if (request == SYSCALL_LAB_TIOCGWINSZ) {
-        struct syscall_host_winsize hw;
+    if (request == KS_TIOCGWINSZ) {
+        struct ks_host_winsize hw;
         struct kernel_winsize kw;
         int64_t rc;
 
@@ -1037,9 +1037,9 @@ void ioctl_handler(uint64_t regs[6], task_t *current)
         regs[0] = 0;
         return;
     }
-    if (request == SYSCALL_LAB_TIOCSWINSZ) {
+    if (request == KS_TIOCSWINSZ) {
         struct kernel_winsize kw;
-        struct syscall_host_winsize hw;
+        struct ks_host_winsize hw;
 
         if (uarg == NULL ||
             copy_from_user_bytes(uarg, &kw, sizeof(kw)) < 0) {
@@ -1060,7 +1060,7 @@ void ioctl_handler(uint64_t regs[6], task_t *current)
 
 void poll_handler(uint64_t regs[6], uint64_t syscall_num, task_t *current)
 {
-    struct syscall_host_pollfd kfds[HOSTFS_POLL_MAX];
+    struct ks_host_pollfd kfds[HOSTFS_POLL_MAX];
     uint64_t nfds64 = regs[1];
     int timeout_ms;
     int64_t rc;
@@ -1206,7 +1206,7 @@ void select_handler(uint64_t regs[6], uint64_t syscall_num, task_t *current)
     uint8_t out_r[HOSTFS_SELECT_SET_BYTES];
     uint8_t out_w[HOSTFS_SELECT_SET_BYTES];
     uint8_t out_e[HOSTFS_SELECT_SET_BYTES];
-    struct syscall_host_pollfd kfds[HOSTFS_POLL_MAX];
+    struct ks_host_pollfd kfds[HOSTFS_POLL_MAX];
     uint64_t urfds = regs[1];
     uint64_t uwfds = regs[2];
     uint64_t uefds = regs[3];
@@ -1272,9 +1272,9 @@ void select_handler(uint64_t regs[6], uint64_t syscall_num, task_t *current)
             return;
         }
         kfds[nk].fd = fd;
-        kfds[nk].events = (uint16_t)((r ? SYSCALL_LAB_POLLIN : 0U) |
-                                     (w ? SYSCALL_LAB_POLLOUT : 0U) |
-                                     (e ? SYSCALL_LAB_POLLPRI : 0U));
+        kfds[nk].events = (uint16_t)((r ? KS_POLLIN : 0U) |
+                                     (w ? KS_POLLOUT : 0U) |
+                                     (e ? KS_POLLPRI : 0U));
         kfds[nk].revents = 0U;
         nk++;
     }
@@ -1285,7 +1285,7 @@ void select_handler(uint64_t regs[6], uint64_t syscall_num, task_t *current)
         return;
     }
     for (unsigned i = 0U; i < nk; i++) {
-        if ((kfds[i].revents & SYSCALL_LAB_POLLNVAL) != 0U) {
+        if ((kfds[i].revents & KS_POLLNVAL) != 0U) {
             regs[0] = (uint64_t)(int64_t)-EBADF;
             return;
         }
@@ -1295,19 +1295,19 @@ void select_handler(uint64_t regs[6], uint64_t syscall_num, task_t *current)
         uint16_t rev = kfds[i].revents;
 
         if (hostfs_fdset_test(in_r, fd) &&
-            (rev & (SYSCALL_LAB_POLLIN | SYSCALL_LAB_POLLHUP |
-                    SYSCALL_LAB_POLLERR)) != 0U) {
+            (rev & (KS_POLLIN | KS_POLLHUP |
+                    KS_POLLERR)) != 0U) {
             hostfs_fdset_set(out_r, fd);
             ready++;
         }
         if (hostfs_fdset_test(in_w, fd) &&
-            (rev & SYSCALL_LAB_POLLOUT) != 0U) {
+            (rev & KS_POLLOUT) != 0U) {
             hostfs_fdset_set(out_w, fd);
             ready++;
         }
         if (hostfs_fdset_test(in_e, fd) &&
-            (rev & (SYSCALL_LAB_POLLPRI | SYSCALL_LAB_POLLERR |
-                    SYSCALL_LAB_POLLHUP)) != 0U) {
+            (rev & (KS_POLLPRI | KS_POLLERR |
+                    KS_POLLHUP)) != 0U) {
             hostfs_fdset_set(out_e, fd);
             ready++;
         }
@@ -1355,8 +1355,8 @@ void epoll_ctl_handler(uint64_t regs[6], task_t *current)
         hostfs_enosys(regs);
         return;
     }
-    if (op == SYSCALL_LAB_EPOLL_CTL_ADD ||
-        op == SYSCALL_LAB_EPOLL_CTL_MOD) {
+    if (op == KS_EPOLL_CTL_ADD ||
+        op == KS_EPOLL_CTL_MOD) {
         struct hostfs_epoll_event_abi ev;
 
         if (regs[3] == 0U ||
@@ -1374,7 +1374,7 @@ void epoll_ctl_handler(uint64_t regs[6], task_t *current)
 
 void epoll_pwait_handler(uint64_t regs[6], task_t *current)
 {
-    struct syscall_host_epoll_event kevents[HOSTFS_EPOLL_MAX_EVENTS];
+    struct ks_host_epoll_event kevents[HOSTFS_EPOLL_MAX_EVENTS];
     void *uevents = (void *)(uintptr_t)regs[1];
     int maxevents = (int)(int32_t)regs[2];
     int timeout_ms = (int)(int32_t)regs[3];
@@ -1522,8 +1522,8 @@ void fchown_handler(uint64_t regs[6], task_t *current)
 void utimensat_handler(uint64_t regs[6], task_t *current)
 {
     char path[HOSTFS_PATH_MAX];
-    struct syscall_host_timespec times[2];
-    const struct syscall_host_timespec *tp = NULL;
+    struct ks_host_timespec times[2];
+    const struct ks_host_timespec *tp = NULL;
 
     (void)current;
     if (g_file_ops == NULL || g_file_ops->utimensat == NULL) {
@@ -1558,4 +1558,4 @@ void umount2_handler(uint64_t regs[6], task_t *current)
     hostfs_enosys(regs);
 }
 
-#endif /* SYSCALL_LAB_ENABLE_FS && !SYSCALL_LAB_ENABLE_NATIVE_FS */
+#endif /* KS_ENABLE_FS && !KS_ENABLE_NATIVE_FS */

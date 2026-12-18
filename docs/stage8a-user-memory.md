@@ -1,7 +1,7 @@
 # Stage 8A：宿主 brk / mmap / munmap
 
 Stage 8 的第一块是 host memory ops 中的用户地址空间操作。库侧已经通过
-`struct syscall_host_memory_ops` 转发 `brk/sbrk/mmap/munmap/mprotect/mremap`；
+`struct ks_host_memory_ops` 转发 `brk/sbrk/mmap/munmap/mprotect/mremap`；
 本阶段由 kt-demo 注册 `brk`、`mmap`、`munmap`，为后续进程/exec 和更完整的 mm
 边界提供可用的匿名内存。
 

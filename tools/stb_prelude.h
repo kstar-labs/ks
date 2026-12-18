@@ -1,18 +1,18 @@
 /*
- * Default x86_64 portability shim for the syscall-lab STB header.
+ * Default x86_64 portability shim for the ks STB header.
  *
  * The modular library expects the host to provide types.h, arch.h,
  * exception.h and an architecture trap frame. This prelude gives the
  * single-header release a self-contained x86_64 default.
  *
- * Advance use: define SYSCALL_LAB_HOST_SHIM before including syscall_lab.h
+ * Advance use: define KS_HOST_SHIM before including ks.h
  * if the host already has its own types and trap_frame_t. In that mode the
  * host must provide uint8_t/uint16_t/uint32_t/uint64_t, the signed integer
  * types, size_t, uintptr_t, bool, NULL, UINT32_MAX, UINT64_MAX and
  * trap_frame_t before this header. Only x86_64 is supported by this
  * single-header release because the embedded syscall ABI is x86_64.
  */
-#ifndef SYSCALL_LAB_HOST_SHIM
+#ifndef KS_HOST_SHIM
 
 typedef __UINT8_TYPE__ uint8_t;
 typedef __UINT16_TYPE__ uint16_t;
@@ -142,7 +142,7 @@ typedef _Bool bool;
 #if defined(__x86_64__)
 #define ARCH_X86_64 1
 #else
-#error "syscall-lab STB single header currently supports x86_64 only"
+#error "ks STB single header currently supports x86_64 only"
 #endif
 #endif
 #ifndef ARCH_AARCH64
@@ -153,7 +153,7 @@ typedef _Bool bool;
 #endif
 
 #if !ARCH_X86_64 || ARCH_AARCH64 || ARCH_RISCV64
-#error "syscall-lab STB single header currently supports x86_64 only"
+#error "ks STB single header currently supports x86_64 only"
 #endif
 
 struct trap_frame {
@@ -190,10 +190,10 @@ static inline bool arch_trap_frame_from_user(const void *frame_ptr)
     return (frame->cs & 3U) == 3U;
 }
 
-#else /* SYSCALL_LAB_HOST_SHIM */
+#else /* KS_HOST_SHIM */
 
 #if !defined(ARCH_X86_64)
-#error "syscall-lab STB single header currently supports x86_64 only"
+#error "ks STB single header currently supports x86_64 only"
 #endif
 #ifndef ARCH_AARCH64
 #define ARCH_AARCH64 0
@@ -202,11 +202,11 @@ static inline bool arch_trap_frame_from_user(const void *frame_ptr)
 #define ARCH_RISCV64 0
 #endif
 #if !ARCH_X86_64 || ARCH_AARCH64 || ARCH_RISCV64
-#error "syscall-lab STB single header currently supports x86_64 only"
+#error "ks STB single header currently supports x86_64 only"
 #endif
 
-#endif /* SYSCALL_LAB_HOST_SHIM */
+#endif /* KS_HOST_SHIM */
 
-#ifndef SYSCALL_LAB_PROVIDE_STRING
-#define SYSCALL_LAB_PROVIDE_STRING 0
+#ifndef KS_PROVIDE_STRING
+#define KS_PROVIDE_STRING 0
 #endif

@@ -5,8 +5,8 @@ Stage 8L 在 SA_RESTART 信号动作下，把被信号中断的 syscall 在用�
 
 ## 重启信息
 
-[`syscall_host.h`](../vendor/avatar-next/include/syscall_host.h) 增加
-`SYSCALL_LAB_SA_RESTART=0x10000000`，并在 signal state 中增加库维护字段：
+[`ks_host.h`](../vendor/avatar-next/include/ks_host.h) 增加
+`KS_SA_RESTART=0x10000000`，并在 signal state 中增加库维护字段：
 
 ```c
 uint64_t restart_syscall_nr;  /* 用户 ABI 系统调用号 */
@@ -16,14 +16,14 @@ uint64_t restart_rip;         /* 被打断 syscall 指令地址 */
 [`syscall.c`](../vendor/avatar-next/kernel/linux/syscall.c) 在 syscall 入口、
 x86_translate 之前记录：
 
-- `restart_syscall_nr = syscall_abi_nr(frame)`；
+- `restart_syscall_nr = ks_abi_nr(frame)`；
 - `restart_rip = frame->rip - 2`（x86_64 syscall 指令长度为 2）。
 
 该记录仅在 `ARCH_X86_64 && !NATIVE_TASK` host 模式启用。
 
 ## handler 前保存的可恢复帧
 
-[`syscall_host_core.c`](../vendor/avatar-next/kernel/linux/syscall_host_core.c)
+[`ks_host_core.c`](../vendor/avatar-next/kernel/linux/ks_host_core.c)
 的 `deliver_pending_signals()` 在构造用户 sigframe 时先复制当前 trap frame
 为 `saved`：
 

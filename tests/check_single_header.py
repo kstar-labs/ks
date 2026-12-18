@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Compile, link and run the syscall-lab STB single header.
+"""Compile, link and run the ks STB single header.
 
 The check uses a freestanding minimal host and no libc. It verifies:
   * implementation TU compiles all host-mode sources with all feature gates;
   * declaration-only TU can include the header twice;
-  * the linked binary executes getpid/getuid/uname/statfs through syscall_handler;
+  * the linked binary executes getpid/getuid/uname/statfs through ks_handler;
   * no unresolved libc/memcpy symbols remain.
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-HEADER = ROOT / "dist" / "syscall_lab.h"
+HEADER = ROOT / "dist" / "ks.h"
 CHECK_DIR = ROOT / "tests" / "stb_check"
 
 COMPILE_FLAGS = [
@@ -37,11 +37,11 @@ COMPILE_FLAGS = [
     "-mno-sse2",
     "-mno-80387",
     "-nostdinc",
-    "-DSYSCALL_LAB_ENABLE_FS=1",
-    "-DSYSCALL_LAB_ENABLE_PROC_CREATE=1",
-    "-DSYSCALL_LAB_ENABLE_EXEC=1",
-    "-DSYSCALL_LAB_ENABLE_NET=1",
-    "-DSYSCALL_LAB_PROVIDE_STRING=1",
+    "-DKS_ENABLE_FS=1",
+    "-DKS_ENABLE_PROC_CREATE=1",
+    "-DKS_ENABLE_EXEC=1",
+    "-DKS_ENABLE_NET=1",
+    "-DKS_PROVIDE_STRING=1",
 ]
 
 
@@ -64,13 +64,13 @@ def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
 def main() -> int:
     if not HEADER.is_file():
         print(
-            "single-header check: dist/syscall_lab.h is missing; "
+            "single-header check: dist/ks.h is missing; "
             "run 'make single-header' first",
             file=sys.stderr,
         )
         return 1
 
-    with tempfile.TemporaryDirectory(prefix="syscall-lab-single-header-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="ks-single-header-") as tmp:
         tmp_path = Path(tmp)
         include = f"-I{HEADER.parent}"
 

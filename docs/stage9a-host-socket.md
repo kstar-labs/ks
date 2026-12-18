@@ -7,19 +7,19 @@ AF_INET 及 bind/listen/accept/connect 等留待后续。
 
 ## feature gates
 
-`syscall_lab_config.h` 新增 `SYSCALL_LAB_ENABLE_NATIVE_NET`，默认 0：
+`ks_config.h` 新增 `KS_ENABLE_NATIVE_NET`，默认 0：
 
 - `NET=0`：socket 系列 syscall 不编译；
-- `NET=1, NATIVE_NET=0`：走 `syscall_host_net.c` 的 host network port；
+- `NET=1, NATIVE_NET=0`：走 `ks_host_net.c` 的 host network port；
 - `NET=1, NATIVE_NET=1`：保留原 avatar-next ksocket/VFS socket 实现；
 - `NATIVE_NET=1` 要求 `NET=1` 且 `NATIVE_TASK=1`。
 
-kt-demo 现在定义 `SYSCALL_LAB_ENABLE_NET=1`，不定义 native net。
+kt-demo 现在定义 `KS_ENABLE_NET=1`，不定义 native net。
 
 ## host network port
 
-[`syscall_host.h`](../vendor/avatar-next/include/syscall_host.h) 新增
-`struct syscall_host_net_ops`：
+[`ks_host.h`](../vendor/avatar-next/include/ks_host.h) 新增
+`struct ks_host_net_ops`：
 
 ```c
 int (*socket)(int domain, int type, int protocol);
@@ -43,13 +43,13 @@ int (*getsockopt)(int fd, int level, int optname, void *optval,
 ```
 
 宿主地址和 data 指针都指向库准备好的**内核 buffer**；用户指针由库负责
-copy_from/to_user_bytes。`syscall_lab_set_net_ops()` 注册实现。
+copy_from/to_user_bytes。`ks_set_net_ops()` 注册实现。
 
 ## 库侧
 
 新增
-[`syscall_host_net.c`](../vendor/avatar-next/kernel/linux/syscall_host_net.c)
-和 `syscall_host_net.h`：
+[`ks_host_net.c`](../vendor/avatar-next/kernel/linux/ks_host_net.c)
+和 `ks_host_net.h`：
 
 - socket：调用 host `socket`；
 - socketpair：先把零数组写入用户 `sv` 以验证可写，再由 host 分配 fds，成功

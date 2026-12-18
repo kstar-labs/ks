@@ -1,10 +1,10 @@
-# syscall-lab standalone build and smoke test.
+# ks standalone build and smoke test.
 #
-#   make              build libsyscall.a + run fake-host smoke test
+#   make              build libks.a + run fake-host smoke test
 #   make lib          build the C library archive only
 #   make test         build and run the fake-host smoke test
 #   make audit        check include dependencies
-#   make single-header  generate dist/syscall_lab.h (STB-style release)
+#   make single-header  generate dist/ks.h (STB-style release)
 #   make check-single-header  compile/link/run the generated single header
 #   make test-all     check-single-header + fake-host test + audit
 #   make clean
@@ -17,7 +17,7 @@ CC ?= gcc
 AR ?= ar
 BUILD_DIR ?= build
 ARCH ?= x86_64
-SYSCALL_LAB_LOG_LEVEL ?= 3
+KS_LOG_LEVEL ?= 3
 EXTRA_CFLAGS ?=
 
 FAKE_HOST := tests/fake_host
@@ -35,24 +35,24 @@ endif
 LIB_SOURCES := \
 	$(VENDOR)/kernel/linux/syscall.c \
 	$(VENDOR)/kernel/linux/syscall_trace.c \
-	$(VENDOR)/kernel/linux/syscall_host_memory.c \
-	$(VENDOR)/kernel/linux/syscall_host_system.c \
-	$(VENDOR)/kernel/linux/syscall_host_task.c \
-	$(VENDOR)/kernel/linux/syscall_host_core.c \
-	$(VENDOR)/kernel/linux/syscall_host_log.c \
-	$(VENDOR)/kernel/linux/syscall_host_fs.c \
-	$(VENDOR)/kernel/linux/syscall_host_net.c \
+	$(VENDOR)/kernel/linux/ks_host_memory.c \
+	$(VENDOR)/kernel/linux/ks_host_system.c \
+	$(VENDOR)/kernel/linux/ks_host_task.c \
+	$(VENDOR)/kernel/linux/ks_host_core.c \
+	$(VENDOR)/kernel/linux/ks_host_log.c \
+	$(VENDOR)/kernel/linux/ks_host_fs.c \
+	$(VENDOR)/kernel/linux/ks_host_net.c \
 	$(VENDOR)/kernel/linux/mm/pmap_compat.c
 
 LIB_OBJS := $(patsubst $(VENDOR)/%.c,$(BUILD_DIR)/lib/%.o,$(LIB_SOURCES))
-LIB := $(BUILD_DIR)/libsyscall.a
+LIB := $(BUILD_DIR)/libks.a
 
 LIB_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror
 LIB_CFLAGS += -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns
 LIB_CFLAGS += -fno-stack-protector -fno-common -mno-red-zone
 LIB_CFLAGS += -mno-mmx -mno-sse -mno-sse2 -mno-80387
 LIB_CFLAGS += -nostdinc -I$(HOST_INCLUDE) -I$(LIB_INCLUDE) -I$(LIB_KERNEL)
-LIB_CFLAGS += $(ARCH_CFLAGS) -DSYSCALL_LAB_LOG_LEVEL=$(SYSCALL_LAB_LOG_LEVEL)
+LIB_CFLAGS += $(ARCH_CFLAGS) -DKS_LOG_LEVEL=$(KS_LOG_LEVEL)
 LIB_CFLAGS += $(EXTRA_CFLAGS)
 
 TEST_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror $(EXTRA_CFLAGS)
@@ -60,7 +60,7 @@ TEST_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror $(EXTRA_CFLAGS)
 FAKE_HOST_OBJS := \
 	$(BUILD_DIR)/$(FAKE_HOST)/fake_host.o \
 	$(BUILD_DIR)/$(FAKE_HOST)/platform.o
-TEST_BIN := $(BUILD_DIR)/syscall-smoke
+TEST_BIN := $(BUILD_DIR)/ks-smoke
 
 .PHONY: all lib test audit single-header check-single-header test-all clean
 .DEFAULT_GOAL := all

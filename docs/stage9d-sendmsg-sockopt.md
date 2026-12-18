@@ -5,7 +5,7 @@ setsockopt/getsockopt。
 
 ## sendmsg / recvmsg
 
-[`syscall_host_net.c`](../vendor/avatar-next/kernel/linux/syscall_host_net.c)：
+[`ks_host_net.c`](../vendor/avatar-next/kernel/linux/ks_host_net.c)：
 
 - 定义 x86_64 ABI `struct hostnet_msghdr`（56B）和 `hostnet_iovec`（16B）；
 - sendmsg：

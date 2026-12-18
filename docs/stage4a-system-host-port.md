@@ -6,8 +6,8 @@ task 耦合相对低、但被所有 syscall 路径使用的系统服务单独切
 
 ## 新接口
 
-[`include/syscall_host.h`](../vendor/avatar-next/include/syscall_host.h) 增加
-`struct syscall_host_system_ops`，宿主通过 `syscall_lab_set_system_ops()` 注册：
+[`include/ks_host.h`](../vendor/avatar-next/include/ks_host.h) 增加
+`struct ks_host_system_ops`，宿主通过 `ks_set_system_ops()` 注册：
 
 - `monotonic_ns()` / `uptime_ms()`；
 - `delay_ms()`；
@@ -16,14 +16,14 @@ task 耦合相对低、但被所有 syscall 路径使用的系统服务单独切
 - `reboot()` / `shutdown()`。
 
 实现位于
-[`kernel/linux/syscall_host_system.c`](../vendor/avatar-next/kernel/linux/syscall_host_system.c)。
+[`kernel/linux/ks_host_system.c`](../vendor/avatar-next/kernel/linux/ks_host_system.c)。
 未注册时：时间为 0、delay 为空操作、CPU 为 0、latency 为空操作、重启/关机返回
 `-ENOSYS`。
 
 ## 修改点
 
 - `syscall_internal.h` 不再 include `driver/time.h`；`kernel_get_ns()` 改走
-  `syscall_lab_monotonic_ns()`。
+  `ks_monotonic_ns()`。
 - `syscall.c`：
   - 删除 `task/cpu.h`、`rt/rt_latency.h`、`platform/platform_ops.h` 依赖；
   - `sysinfo` uptime 用 host uptime；
@@ -35,7 +35,7 @@ task 耦合相对低、但被所有 syscall 路径使用的系统服务单独切
   - 删除 `driver/time.h`、`task/cpu.h`；
   - CPU id 用 host current CPU；
   - 时间戳用 host uptime；
-  - per-CPU 环上限改为库配置 `SYSCALL_LAB_MAX_CPUS`（默认 16，可在编译参数覆盖）。
+  - per-CPU 环上限改为库配置 `KS_MAX_CPUS`（默认 16，可在编译参数覆盖）。
 - `core/futex.c`、`core/resource.c`、`core/sched.c` 的 `timer_get_ns()` 改为
   `kernel_get_ns()`，移除 `driver/time.h` include。
 - 原来的平台重启/关机调用现在都通过 host system ops 完成。

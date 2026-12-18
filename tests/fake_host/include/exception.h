@@ -1,7 +1,7 @@
 /*
    SPDX-License-Identifier: MIT
 
-   Host trap-frame contract used by the standalone syscall-lab build.
+   Host trap-frame contract used by the standalone ks build.
 
    The library only needs the architecture's trap_frame_t. Interrupt masking
    and full exception entry belong to the real host.

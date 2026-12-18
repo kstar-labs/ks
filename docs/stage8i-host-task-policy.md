@@ -6,30 +6,30 @@ umask、prctl 子集和 times。状态按用户进程保存，线程共享，for
 
 ## host task port
 
-[`syscall_host.h`](../vendor/avatar-next/include/syscall_host.h) 新增：
+[`ks_host.h`](../vendor/avatar-next/include/ks_host.h) 新增：
 
 ```c
-#define SYSCALL_LAB_RLIMIT_COUNT 16U
-#define SYSCALL_LAB_TASK_NAME_LEN 16U
+#define KS_RLIMIT_COUNT 16U
+#define KS_TASK_NAME_LEN 16U
 
-struct syscall_host_rlimit { uint64_t cur; uint64_t max; };
+struct ks_host_rlimit { uint64_t cur; uint64_t max; };
 
-struct syscall_host_task_policy {
-    struct syscall_host_rlimit rlimits[SYSCALL_LAB_RLIMIT_COUNT];
+struct ks_host_task_policy {
+    struct ks_host_rlimit rlimits[KS_RLIMIT_COUNT];
     uint32_t umask;
     uint8_t dumpable;
     uint8_t no_new_privs;
     uint32_t pdeathsig;
-    char name[SYSCALL_LAB_TASK_NAME_LEN];
+    char name[KS_TASK_NAME_LEN];
     uint64_t start_time_ns;
 };
 ```
 
-task ops 增加 `task_policy()`，包装为 `syscall_lab_task_policy()`。
+task ops 增加 `task_policy()`，包装为 `ks_task_policy()`。
 
 ## 库侧
 
-[`syscall_host_core.c`](../vendor/avatar-next/kernel/linux/syscall_host_core.c)：
+[`ks_host_core.c`](../vendor/avatar-next/kernel/linux/ks_host_core.c)：
 
 - `getrlimit`/`setrlimit`/`prlimit64`：
   - 校验资源 0..15、用户指针和 cur<=max；

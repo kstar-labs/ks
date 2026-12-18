@@ -18,7 +18,7 @@ Stage 9F 实现 recvfrom/recvmsg 的 MSG_TRUNC：数据报大于接收 buffer �
 
 ## 库侧
 
-[`syscall_host_net.c`](../vendor/avatar-next/kernel/linux/syscall_host_net.c)：
+[`ks_host_net.c`](../vendor/avatar-next/kernel/linux/ks_host_net.c)：
 
 - `hostnet_recvfrom_handler()` 在 host 返回后按用户 buffer 长度截断
   copy_to_user，返回值保留 host 的 rc（MSG_TRUNC 时为完整长度）；

@@ -10,8 +10,8 @@ Stage 4A 结束后还剩 19 个缺失 include。Stage 4B 处理 task/process/sig
 
 ## 新增 host task ops
 
-[`include/syscall_host.h`](../vendor/avatar-next/include/syscall_host.h) 增加
-`struct syscall_host_task_ops`：
+[`include/ks_host.h`](../vendor/avatar-next/include/ks_host.h) 增加
+`struct ks_host_task_ops`：
 
 - `current_pid` / `current_tid` / `current_ppid`；
 - `current_uid` / `current_euid` / `current_gid` / `current_egid`；
@@ -23,28 +23,28 @@ Stage 4A 结束后还剩 19 个缺失 include。Stage 4B 处理 task/process/sig
 - `yield_current`。
 
 实现位于
-[`kernel/linux/syscall_host_task.c`](../vendor/avatar-next/kernel/linux/syscall_host_task.c)。
+[`kernel/linux/ks_host_task.c`](../vendor/avatar-next/kernel/linux/ks_host_task.c)。
 未注册对应能力时，相关 syscall 明确返回 `-ENOSYS`；不会用 0 ID、0 TLS base 或
 0 CPU 时间伪装成功。`exit_current` 是例外：一旦进入 exit 就不能再合法返回。
 
 ## 原生 core 开关
 
-[`syscall_lab_config.h`](../vendor/avatar-next/kernel/linux/syscall_lab_config.h)
+[`ks_config.h`](../vendor/avatar-next/kernel/linux/ks_config.h)
 新增：
 
 ```c
-#define SYSCALL_LAB_ENABLE_NATIVE_TASK 0
+#define KS_ENABLE_NATIVE_TASK 0
 ```
 
 - `0`：`kernel/linux/core` 不进入 active library；使用
-  `kernel/linux/syscall_host_core.c` 的最小 host-backed handler；
+  `kernel/linux/ks_host_core.c` 的最小 host-backed handler；
 - `1`：恢复原始 avatar-next core（信号、futex、生命周期、wait、rlimit 等）；
 - `MM/FS` 以及 `PROC_CREATE/EXEC` 依赖 native task，继续由配置头 `#error` 固定；
 - `audit` 在 native task 关闭时排除整个 `kernel/linux/core` 目录。
 
 ## 最小 host core 的 syscall 语义
 
-`kernel/linux/syscall_host_core.c` 保持主 switch 的 handler 名字不变，只改变
+`kernel/linux/ks_host_core.c` 保持主 switch 的 handler 名字不变，只改变
 实现：
 
 | syscall | host-backed 行为 |
@@ -66,8 +66,8 @@ Stage 4A 结束后还剩 19 个缺失 include。Stage 4B 处理 task/process/sig
 ## 对 syscall.c 的处理
 
 - host-backed 模式下不再 include `task/*`、`time/itimer.h`、`linux/core/futex.h`
-  等；相关 include 放在 `SYSCALL_LAB_ENABLE_NATIVE_TASK` 里保留；
-- `syscall_handler` 的 current id / user-process 判定改由 host task ops 提供；
+  等；相关 include 放在 `KS_ENABLE_NATIVE_TASK` 里保留；
+- `ks_handler` 的 current id / user-process 判定改由 host task ops 提供；
 - tracing / strace 使用 host tid；
 - per-task `sc_entry_ns`/`stime_ns` 计时只在原生 core 模式存在；host 模式用局部
   单调时间调用 system ops 的 `syscall_latency`；
@@ -131,7 +131,7 @@ my_vsnprintf
 也就是说，task/exit/identity/futex/signal wait 等 handler 的定义已经完整；下一阶段
 只需要处理 logging/string/arg 和架构头，不需要再补 core 符号。
 
-同时用 `SYSCALL_LAB_ENABLE_NATIVE_TASK=1`（FS/MM/NET/PROC_CREATE/EXEC 关闭）编译了
+同时用 `KS_ENABLE_NATIVE_TASK=1`（FS/MM/NET/PROC_CREATE/EXEC 关闭）编译了
 `syscall.c` 和原始 core 文件，确认原始实现仍能通过语法/隐式声明检查。这里只是
 语法验证，不等于已经接入 native 构建。
 

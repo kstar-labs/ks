@@ -171,7 +171,7 @@ typedef struct task task_t;
 #define X86_SYS_SELECT     0x7FFFFFFAULL
 
 /*
-   x86_translate_syscall() 打的桩标记：主 switch 不处理，syscall_handler
+   x86_translate_syscall() 打的桩标记：主 switch 不处理，ks_handler
    看到后直接返回。
 
    ⚠️ 这里的每个值都必须唯一，并且**不要**和上面的 X86_SYS_* 撞车 ——
@@ -405,11 +405,11 @@ struct kernel_sysinfo {
 */
 
 /* ── 单调时钟（Stage 4A：由 host system ops 提供）──────────────── */
-#include "syscall_host.h"
+#include "ks_host.h"
 
 static inline uint64_t kernel_get_ns(void)
 {
-    return syscall_lab_monotonic_ns();
+    return ks_monotonic_ns();
 }
 
 /* 墙上时钟（秒）：RTC/superblock 基准 + 单调时钟。utimensat 用。 */
@@ -464,7 +464,7 @@ void tgkill_handler(uint64_t regs[6]);
 void exit_handler(uint64_t regs[6]) __attribute__((noreturn));
 void exit_group_handler(uint64_t regs[6]) __attribute__((noreturn));
 void clone_handler(uint64_t regs[6], task_t *parent, trap_frame_t *frame);
-#if !SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if !KS_ENABLE_NATIVE_TASK
 void host_clone_handler(uint64_t regs[6], trap_frame_t *frame);
 void host_execve_handler(uint64_t regs[6], trap_frame_t *frame);
 #endif

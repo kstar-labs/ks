@@ -1,4 +1,4 @@
-# syscall-lab roadmap
+# ks roadmap
 
 目标：把 avatar-next 的 Linux syscall 模块裁剪成一个可复用库；库负责 ABI、分发和
 Linux syscall 语义，宿主通过明确的 port 提供 task/process、用户内存、fd/文件系统、
@@ -25,12 +25,12 @@ Linux syscall 语义，宿主通过明确的 port 提供 task/process、用户�
   清理和文件映射 mmap；原始代码保留。审计变为 **29 个缺失 include + 0 个已关闭
   模块依赖**。
 - **Stage 3 完成**：原生 `mm/brk.c`/`mm/mmap.c` 关闭，用户 copy、内存统计、signal
-  restorer 页和 brk/mmap 系列进入 `syscall_host_memory_ops`；原始代码保留。审计
+  restorer 页和 brk/mmap 系列进入 `ks_host_memory_ops`；原始代码保留。审计
   变为 **23 个缺失 include + 0 个已关闭模块依赖**。
 - **Stage 4A 完成**：时间、uptime、CPU、syscall latency、平台 reboot/shutdown 进入
-  `syscall_host_system_ops`；原始 driver/rt/platform 实现保留。审计变为
+  `ks_host_system_ops`；原始 driver/rt/platform 实现保留。审计变为
   **19 个缺失 include + 0 个已关闭模块依赖**。
-- **Stage 4B 完成**：新增最小 `syscall_host_task_ops`，`kernel/linux/core` 在
+- **Stage 4B 完成**：新增最小 `ks_host_task_ops`，`kernel/linux/core` 在
   `NATIVE_TASK=0` 时整目录退出 active；host-backed core 负责身份/exit/yield/TLS/
   CPU time，完整信号/futex/process 策略保留原实现并推迟到 Stage 8。审计变为
   **11 个缺失 include + 0 个已关闭模块依赖**。
@@ -44,10 +44,10 @@ Linux syscall 语义，宿主通过明确的 port 提供 task/process、用户�
   `build/libsyscall.a`；在目标架构 + fake host include 条件下审计为
   **0 个缺失 include + 0 个已关闭模块依赖**。
 - **Stage 6 完成**：在 x86 `kt-demo` 上实现真实的 memory/system/task/log host
-  ops，SYSCALL 入口改为调用库的 `syscall_handler()`；demo 的 ring3、static PIE、
+  ops，SYSCALL 入口改为调用库的 `ks_handler()`；demo 的 ring3、static PIE、
   TLS 和两用户进程切换回归在 SMP=1/4/8 下通过。新增 `getpid/gettid`、
   `clock_gettime`、坏指针 `EFAULT`、关闭 FS/网络 `ENOSYS` 和多进程身份断言。
-- **Stage 7A 完成**：`SYSCALL_LAB_ENABLE_FS` 与 `NATIVE_FS` 拆分；新增 host
+- **Stage 7A 完成**：`KS_ENABLE_FS` 与 `NATIVE_FS` 拆分；新增 host
   file/fd port 和 host-backed file handler，默认以 console/ramfs 工作；fake host
   扩展到 78 项检查，kt-demo 增加 per-process fd/ramfs 并通过
   `openat/read/write/close/fstat/lseek`。
@@ -105,7 +105,7 @@ Linux syscall 语义，宿主通过明确的 port 提供 task/process、用户�
   kt-demo 增加每进程 rlimit/umask/name/dumpable/no_new_privs 状态并处理 fork
   复制/exec 保留/线程共享；用户测试覆盖 rlimit get/set/prlimit64、umask、
   PR_SET/GET_NAME、dumpable、no_new_privs 和 times。
-- **Stage 9A 完成**：新增 host network port（`syscall_host_net_ops`）并打开
+- **Stage 9A 完成**：新增 host network port（`ks_host_net_ops`）并打开
   `NET=1`；库新增 socket/socketpair/sendto/recvfrom/shutdown 等 hostnet
   前端；kt-demo 支持 AF_UNIX SOCK_STREAM socketpair/socket、读写/poll/
   shutdown/close 和 fork/dup 引用计数；用户测试验证 socketpair 读写、poll、
@@ -166,8 +166,8 @@ Linux syscall 语义，宿主通过明确的 port 提供 task/process、用户�
 ## 工作原则
 
 1. **入口先关，代码不删**：模块开关见
-   `vendor/avatar-next/kernel/linux/syscall_lab_config.h`；case 和 include 用
-   `#if SYSCALL_LAB_ENABLE_*` 保留原始内容。
+   `vendor/avatar-next/kernel/linux/ks_config.h`；case 和 include 用
+   `#if KS_ENABLE_*` 保留原始内容。
 2. **一次只推进一个边界**：每阶段只关一组依赖，更新审计数字，不夹带下一阶段功能。
 3. **审计驱动**：`make audit` 必须能说明 active 文件还依赖哪些缺失头和已关闭模块。
 4. **最终只留下 port 依赖**：库代码不能直接调用 avatar-next 的全局 current、VFS、
@@ -200,8 +200,8 @@ Linux syscall 语义，宿主通过明确的 port 提供 task/process、用户�
 
 实际改动：
 
-- 新增 `SYSCALL_LAB_ENABLE_PROC_CREATE`（clone/fork/vfork）和
-  `SYSCALL_LAB_ENABLE_EXEC`（execve/execveat + `kernel/linux/exec`）；
+- 新增 `KS_ENABLE_PROC_CREATE`（clone/fork/vfork）和
+  `KS_ENABLE_EXEC`（execve/execveat + `kernel/linux/exec`）；
 - `core/proc_lifecycle.c`：fd 清理在 `sys_exit()` 中按 FS 关闭；exec 辅助函数和
   handler 按 EXEC 关闭；`clone_handler()` 按 PROC_CREATE 关闭；相关 include 也按
   开关包住；
@@ -230,13 +230,13 @@ headers behind disabled modules: 0
 
 实际改动：
 
-- 新增 `include/syscall_host.h` 和 `kernel/linux/syscall_host_memory.c`，定义
-  `struct syscall_host_memory_ops`：
+- 新增 `include/ks_host.h` 和 `kernel/linux/ks_host_memory.c`，定义
+  `struct ks_host_memory_ops`：
   - user copy / user range；
   - total/free pages、page size；
   - user signal-return page；
   - brk/sbrk/mmap/munmap/mprotect/mremap；
-- `SYSCALL_LAB_ENABLE_MM=0` 时，原生 `mm/brk.c`/`mm/mmap.c` 退出 active source set，
+- `KS_ENABLE_MM=0` 时，原生 `mm/brk.c`/`mm/mmap.c` 退出 active source set，
   同名函数改由 host-backed wrapper 提供；`fs/path` 的 copy 函数也按 FS 开关由 host
   copy wrapper 替代；
 - `syscall.c`：mm include 按 MM 开关保留；`sysinfo` 在 host 模式使用 memory ops 的
@@ -247,7 +247,7 @@ headers behind disabled modules: 0
 - `core/proc_lifecycle.c`：clone/exec 使用的 mm include 按
   `PROC_CREATE || EXEC` 保留；
 - `mm/pmap_compat.c`：`arch_prctl(ARCH_GET_FS)` 改为 safe user copy；
-- 原生 mm 文件完整保留，`SYSCALL_LAB_ENABLE_MM=1` 可恢复；配置头会检查
+- 原生 mm 文件完整保留，`KS_ENABLE_MM=1` 可恢复；配置头会检查
   `FS -> MM`、`PROC_CREATE/EXEC -> MM` 等依赖。
 
 结果：
@@ -267,8 +267,8 @@ EFAULT，地址空间操作返回 ENOSYS，sigret 页为 0。
 
 #### Stage 4A — 时间、CPU、平台、RT（完成）
 
-- 新增 `struct syscall_host_system_ops` 和
-  `kernel/linux/syscall_host_system.c`：
+- 新增 `struct ks_host_system_ops` 和
+  `kernel/linux/ks_host_system.c`：
   - `monotonic_ns` / `uptime_ms` / `delay_ms`；
   - `current_cpu` / `cpu_count`；
   - `syscall_latency`；
@@ -276,7 +276,7 @@ EFAULT，地址空间操作返回 ENOSYS，sigret 页为 0。
 - `syscall_internal.h` 的 `kernel_get_ns()` 改走 host；
 - `syscall.c` 删除 task/cpu、rt_latency、platform include，改用 host system ops；
 - `syscall_trace.c` 删除 driver/time、task/cpu，CPU 环上限改为
-  `SYSCALL_LAB_MAX_CPUS`（默认 16，可覆盖）；
+  `KS_MAX_CPUS`（默认 16，可覆盖）；
 - futex/resource/sched 的 `timer_get_ns()` 改走 `kernel_get_ns()`；
 - `reboot`/`shutdown` 走 host；不再直接调用 platform ops。
 
@@ -288,14 +288,14 @@ EFAULT，地址空间操作返回 ENOSYS，sigret 页为 0。
 这一阶段的目标是给 host-backed core 一个不依赖具体 `task_t` 的 current-task 视图，
 不是把完整 Linux signal/futex/process 策略移植到宿主：
 
-- 新增最小 `syscall_host_task_ops`：pid/tid/ppid、uid/gid、user 标记、
+- 新增最小 `ks_host_task_ops`：pid/tid/ppid、uid/gid、user 标记、
   process_count、TLS base、CPU time、exit、yield；
-- 新增 `SYSCALL_LAB_ENABLE_NATIVE_TASK`，默认 0：
+- 新增 `KS_ENABLE_NATIVE_TASK`，默认 0：
   - 0 时 `kernel/linux/core` 整目录不进入 active library；
   - 1 时恢复原始 task/signal/futex/process 实现；
   - `MM/FS` 以及 `PROC_CREATE/EXEC` 显式依赖 native task；
-- 新增 `kernel/linux/syscall_host_task.c` 和
-  `kernel/linux/syscall_host_core.c`；
+- 新增 `kernel/linux/ks_host_task.c` 和
+  `kernel/linux/ks_host_core.c`；
 - host-backed core 的身份、exit/yield、TLS、getrusage 和 sysinfo.procs 走 host
   task ops；信号、futex、wait、nanosleep、rlimit、groups、umask、prctl 等返回
   `-ENOSYS`；
@@ -313,15 +313,15 @@ fake host 构建会替代这一类临时检查。
 
 #### Stage 4C — 运行库/日志边界（完成）
 
-- `include/syscall_lab_arg.h`：compiler `va_list` 兼容层；
-- `include/syscall_lab_string.h`：host C runtime 契约（`memcpy`/`memset`/
+- `include/ks_arg.h`：compiler `va_list` 兼容层；
+- `include/ks_string.h`：host C runtime 契约（`memcpy`/`memset`/
   `strlen`），kt-demo 的 `host/lib/string.c` 已经提供实现；
-- `struct syscall_host_log_ops` + `kernel/linux/syscall_host_log.c`：
+- `struct ks_host_log_ops` + `kernel/linux/ks_host_log.c`：
   - `vprintf` 格式化日志；
   - 可选 `vformat` 供 syscall trace renderer 使用；
   - `write` 原始控制台输出，供私有 `SYS_WRITE` 使用；
-- `include/syscall_lab_log.h`：库内 `KLOG_*` 兼容宏，默认日志级别 info，
-  可通过 `SYSCALL_LAB_LOG_LEVEL` 覆盖；
+- `include/ks_log.h`：库内 `KLOG_*` 兼容宏，默认日志级别 info，
+  可通过 `KS_LOG_LEVEL` 覆盖；
 - active `syscall.c`/`syscall_trace.c` 不再 include `klog.h`/`arg.h`/`string.h`；
 - native task 模式保留 `klog.h`/`string.h` 原始头，host-backed 模式使用库内契约。
 
@@ -335,11 +335,11 @@ fake host 构建会替代这一类临时检查。
 
 已完成：
 
-- `include/syscall_lab.h` 公共 convenience header；
+- `include/ks.h` 公共 convenience header；
 - **保留大 switch 分发**（本阶段决策），不引入表驱动；
 - x86 syscall 号翻译仍在 `syscall.c` 的 `#if ARCH_X86_64` 块内，未单独拆成
   arch adapter 文件；这是后续架构清理，不影响已验收的 host-backed 库；
-- `SYSCALL_LAB_ENABLE_AVATAR_ABI` 默认 0，私有 `SYS_*` 号段不再进入 switch；
+- `KS_ENABLE_AVATAR_ABI` 默认 0，私有 `SYS_*` 号段不再进入 switch；
 - `TASK_INFRA_TEST` 仍保留在 `NATIVE_TASK` 分支，不进入 host 库；
 - active 源文件源清单由 [Makefile](Makefile) 的 `LIB_SOURCES` 固定；
 - 新增 x86_64 fake host：
@@ -365,21 +365,21 @@ uname、arch_prctl、ENOSYS、EFAULT、log/vformat、exit/exit_group；未启用
 实际改动：
 
 - kt-demo 的 `Makefile` 编译库的 active 源文件，并增加：
-  - `host/syscall_lab/include` 基础类型/trap-frame 架构适配头；
+  - `host/ks/include` 基础类型/trap-frame 架构适配头；
   - 库的 vendor include/kernel 路径；
-  - 与 `SMP` 一致的 `SYSCALL_LAB_MAX_CPUS`；
-- `host/syscall_lab/include/arch/x86_64/exception.h` 直接复用 kt-demo
+  - 与 `SMP` 一致的 `KS_MAX_CPUS`；
+- `host/ks/include/arch/x86_64/exception.h` 直接复用 kt-demo
   `host/include/trap.h` 的 `struct trap_frame` 并 typedef 为 `trap_frame_t`，
   不复制帧布局；
 - `host/user_mode.c` 的 `user_syscall_dispatch()` 改为调用
-  `syscall_handler(frame)`，旧的临时 switch 删除；
+  `ks_handler(frame)`，旧的临时 switch 删除；
 - 在 `user_mode_init()` 注册四组 host ops：
   - memory：按 per-process root 逐页 walk，检查 `.attrs.user` 和读/写权限，
     支持跨页 copy、字符串 copy、range 检查；
   - system：时间、uptime、busy delay、当前 CPU、CPU 数；
   - task：kt current task id/身份、进程数、FS base + MSR、exit、yield；
   - log：`console_vprintf()` 和新增的 length-bounded `console_write_n()`；
-- `syscall_host_task_ops.set_current_fs_base` 改为返回 `error`，使
+- `ks_host_task_ops.set_current_fs_base` 改为返回 `error`，使
   `arch_prctl(ARCH_SET_FS)` 能把非法地址的 `-EINVAL` 传回用户；
 - kt-demo 用户 C 程序增加 `-mno-sse/-mno-mmx/-mno-80387`（用户态没有 FPU/SIMD
   上下文；新增测试中的结构体初始化曾生成 SSE 指令并触发 ring3 `#UD`）；
@@ -406,12 +406,12 @@ reboot/shutdown 和 trace `vformat` 尚未由 kt-demo 注册。用户任务仍 p
 
 #### Stage 7A — host file/fd frontend + console/ramfs（完成）
 
-- 新增 `struct syscall_host_file_ops`、`struct syscall_host_stat`、canonical
-  open/*at/seek flags 和 `syscall_lab_set_file_ops()`；
-- `SYSCALL_LAB_ENABLE_FS=1` 表示 file syscall 前端；原 avatar-next fs/io 实现
-  保留在 `SYSCALL_LAB_ENABLE_NATIVE_FS`（当前 0，未接回 Makefile）；
-- `syscall_host_memory.c` 的 copy wrapper 改为按 `!NATIVE_FS` 提供；
-- 新增 `syscall_host_fs.c`，实现 `openat/read/write/close/lseek/fstat/
+- 新增 `struct ks_host_file_ops`、`struct ks_host_stat`、canonical
+  open/*at/seek flags 和 `ks_set_file_ops()`；
+- `KS_ENABLE_FS=1` 表示 file syscall 前端；原 avatar-next fs/io 实现
+  保留在 `KS_ENABLE_NATIVE_FS`（当前 0，未接回 Makefile）；
+- `ks_host_memory.c` 的 copy wrapper 改为按 `!NATIVE_FS` 提供；
+- 新增 `ks_host_fs.c`，实现 `openat/read/write/close/lseek/fstat/
   newfstatat/getcwd/chdir/faccessat/unlinkat/renameat/dup/dup3/mkdirat/
   ftruncate/fsync/fdatasync` 的 host 调用封装；未接回的入口明确 `-ENOSYS`；
 - fake host 增加 console/ramfs 文件后端和文件 syscall 测试，smoke test 由
@@ -429,13 +429,13 @@ reboot/shutdown 和 trace `vformat` 尚未由 kt-demo 注册。用户任务仍 p
 #### Stage 7B — pipe / tty / poll / epoll（核心完成）
 
 已完成（本轮）：
-- host API 增加 `struct syscall_host_pollfd`、`POLL*` 事件位和
+- host API 增加 `struct ks_host_pollfd`、`POLL*` 事件位和
   `pipe2`/`poll` ops；
 - 库实现 `readv/writev`、`pread64/pwrite64`、`pipe2`、`poll/ppoll`；
   `pread/pwrite` 通过 `lseek -> read/write -> restore` 模拟；
 - kt-demo 增加 4 个 256-byte pipe、fd 引用计数、阻塞读写的 task sleep、
   poll 就绪/超时、dup/dup3 pipe 引用计数；
-- host API 增加 `struct syscall_host_dirent64`、`F_*` 常量和
+- host API 增加 `struct ks_host_dirent64`、`F_*` 常量和
   `fcntl`/`getdents64` ops；
 - 库实现 `fcntl` 和 `getdents64`；fd/目录池由宿主管理；
 - kt-demo 实现 `F_GETFD/F_SETFD/F_GETFL/F_SETFL/F_DUPFD*`，ramfs 目录遍历，
@@ -477,7 +477,7 @@ reboot/shutdown 和 trace `vformat` 尚未由 kt-demo 注册。用户任务仍 p
   handle；`/ext4/...` 走 lwext4，其余路径仍走 ramfs/console；
 - 用户测试覆盖 `/ext4/lwext4_test` 的
   `openat/read/write/lseek/fstat/close/newfstatat`；SMP=1/4/8 通过；
-- 库审计不变（`syscall-lab` 源码不包含 lwext4）。
+- 库审计不变（`ks` 源码不包含 lwext4）。
 
 已知边界：lwext4 使用全局缓存且未加 SMP 锁；RAM 盘每次启动重新格式化。
 Stage 7C 时尚未支持目录 fd/getdents64、readv/writev、pipe/poll 和 fcntl；
@@ -487,7 +487,7 @@ Stage 7B 后续已补入这些入口，最新状态见 Stage 7B 段。
 
 #### Stage 8A — 用户 brk / mmap / munmap（完成）
 
-- kt-demo 注册 `struct syscall_host_memory_ops` 的 `brk`、`mmap`、`munmap`；
+- kt-demo 注册 `struct ks_host_memory_ops` 的 `brk`、`mmap`、`munmap`；
 - 每个用户进程增加 heap base/end；ELF 加载器取最高 PT_LOAD 页末尾为 heap base，
   heap 与 mmap 区、栈区不重叠；
 - 新增可失败的页分配、页表映射和解除映射 helper，失败时回滚；
@@ -499,8 +499,8 @@ Stage 7B 后续已补入这些入口，最新状态见 Stage 7B 段。
 
 #### Stage 8B — host nanosleep / clock_nanosleep（完成）
 
-- `struct syscall_host_task_ops` 增加 `sleep_until_ns` 和
-  `syscall_lab_sleep_until_ns()`；
+- `struct ks_host_task_ops` 增加 `sleep_until_ns` 和
+  `ks_sleep_until_ns()`；
 - 库 host core 实现 `nanosleep`/`clock_nanosleep`：相对时间、TIMER_ABSTIME、
   remaining 清零和溢出保护；Stage 8B 时未接信号，Stage 8J 已补 EINTR；
 - kt-demo 使用 `kt_task_sleep_until_ns()`，睡眠期间恢复 syscall 入口的关中断
@@ -719,12 +719,12 @@ Stage 7B 后续已补入这些入口，最新状态见 Stage 7B 段。
 
 #### Stage 9A — host network port 与 AF_UNIX socketpair（完成）
 
-- `syscall_lab_config.h` 新增 `SYSCALL_LAB_ENABLE_NATIVE_NET`；kt-demo 设置
-  `SYSCALL_LAB_ENABLE_NET=1`，native net 保持 0；
-- `syscall_host.h` 增加 `struct syscall_host_net_ops`（socket/socketpair/
+- `ks_config.h` 新增 `KS_ENABLE_NATIVE_NET`；kt-demo 设置
+  `KS_ENABLE_NET=1`，native net 保持 0；
+- `ks_host.h` 增加 `struct ks_host_net_ops`（socket/socketpair/
   bind/listen/accept/connect/sendto/recvfrom/shutdown/getsockname/getpeername/
-  setsockopt/getsockopt）及 `syscall_lab_set_net_ops()`；
-- 库新增 `syscall_host_net.c`/`syscall_host_net.h`：复制用户 sockaddr/data，
+  setsockopt/getsockopt）及 `ks_set_net_ops()`；
+- 库新增 `ks_host_net.c`/`ks_host_net.h`：复制用户 sockaddr/data，
   uid 指针经 copy_*_user_bytes；socketpair 先写零以验证用户 sv 可写；
   sendmsg/recvmsg 和未实现 op 返回 ENOSYS；
 - `syscall.c` 的 net 分支按 `NATIVE_NET` 选择 native 或 hostnet handler；
@@ -834,10 +834,10 @@ Stage 7B 后续已补入这些入口，最新状态见 Stage 7B 段。
 
 #### Stage 10A — file metadata / link / statfs（完成）
 
-- `syscall_host_file_ops` 增加 11 个 op：`readlinkat`、`mknodat`、
+- `ks_host_file_ops` 增加 11 个 op：`readlinkat`、`mknodat`、
   `chmodat`、`fchmod`、`chownat`、`fchown`、`utimensat`、`statfs`、
   `fstatfs`、`linkat`、`symlinkat`；
-- 新增 `struct syscall_host_timespec`、`struct syscall_host_statfs` 和
+- 新增 `struct ks_host_timespec`、`struct ks_host_statfs` 和
   120 字节 `struct kernel_statfs`；
 - 恢复 17 个 x86_64 syscall：readlink/readlinkat、mknod/mknodat、
   chmod/fchmod/fchmodat、chown/fchown/fchownat、utimensat、statfs/fstatfs、
@@ -901,7 +901,7 @@ Stage 7B 后续已补入这些入口，最新状态见 Stage 7B 段。
 
 ## 待决策
 
-- 库入口最终是 `syscall_handler(trap_frame_t *)` 还是独立的 canonical request/result；
+- 库入口最终是 `ks_handler(trap_frame_t *)` 还是独立的 canonical request/result；
 - 大 switch 继续保留还是转表驱动（表驱动更容易做 capability/feature gate）；
 - host ops 的粒度：按子系统一组函数，还是一个 ops 结构体分字段；
 - user copy 用页表检查 + 物理拷贝，还是加入异常表 fixup；

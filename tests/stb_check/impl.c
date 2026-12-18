@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Minimal freestanding host for the syscall-lab STB single-header check.
+ * Minimal freestanding host for the ks STB single-header check.
  *
  * This file is the one translation unit that defines
- * SYSCALL_LAB_IMPLEMENTATION. It provides just enough host ops to exercise
- * getpid, getuid, uname and statfs through the generated syscall_lab.h.
+ * KS_IMPLEMENTATION. It provides just enough host ops to exercise
+ * getpid, getuid, uname and statfs through the generated ks.h.
  */
-#define SYSCALL_LAB_IMPLEMENTATION
-#include "syscall_lab.h"
+#define KS_IMPLEMENTATION
+#include "ks.h"
 
 static uint8_t g_user_mem[4096] __attribute__((aligned(64)));
 
@@ -86,7 +86,7 @@ static bool check_range_accessible(const void *ptr, uint64_t len)
 
 static uint64_t check_page_size(void) { return 4096U; }
 
-static const struct syscall_host_memory_ops check_memory_ops = {
+static const struct ks_host_memory_ops check_memory_ops = {
     .copy_from_user = check_copy_from_user,
     .copy_to_user = check_copy_to_user,
     .copy_string_from_user = check_copy_string_from_user,
@@ -100,7 +100,7 @@ static uint64_t check_uptime_ms(void) { return 12345ULL; }
 static uint32_t check_current_cpu(void) { return 0U; }
 static uint32_t check_cpu_count(void) { return 1U; }
 
-static const struct syscall_host_system_ops check_system_ops = {
+static const struct ks_host_system_ops check_system_ops = {
     .monotonic_ns = check_monotonic_ns,
     .uptime_ms = check_uptime_ms,
     .current_cpu = check_current_cpu,
@@ -116,7 +116,7 @@ static uint32_t check_gid(void) { return 1000U; }
 static uint32_t check_egid(void) { return 2000U; }
 static bool check_is_user_process(void) { return true; }
 
-static const struct syscall_host_task_ops check_task_ops = {
+static const struct ks_host_task_ops check_task_ops = {
     .current_pid = check_pid,
     .current_tid = check_tid,
     .current_ppid = check_ppid,
@@ -127,7 +127,7 @@ static const struct syscall_host_task_ops check_task_ops = {
     .current_is_user_process = check_is_user_process,
 };
 
-static int64_t check_statfs(const char *path, struct syscall_host_statfs *out)
+static int64_t check_statfs(const char *path, struct ks_host_statfs *out)
 {
     (void)path;
     memset(out, 0, sizeof(*out));
@@ -143,7 +143,7 @@ static int64_t check_statfs(const char *path, struct syscall_host_statfs *out)
     return 0;
 }
 
-static const struct syscall_host_file_ops check_file_ops = {
+static const struct ks_host_file_ops check_file_ops = {
     .statfs = check_statfs,
 };
 
@@ -152,20 +152,20 @@ int stb_run_smoke(void)
     struct kernel_utsname *uts;
     trap_frame_t frame;
 
-    syscall_lab_set_memory_ops(&check_memory_ops);
-    syscall_lab_set_system_ops(&check_system_ops);
-    syscall_lab_set_task_ops(&check_task_ops);
-    syscall_lab_set_file_ops(&check_file_ops);
+    ks_set_memory_ops(&check_memory_ops);
+    ks_set_system_ops(&check_system_ops);
+    ks_set_task_ops(&check_task_ops);
+    ks_set_file_ops(&check_file_ops);
 
     memset(&frame, 0, sizeof(frame));
     frame.rax = 39U; /* x86_64 getpid */
-    syscall_handler(&frame);
+    ks_handler(&frame);
     if (frame.rax != 4242U)
         return 1;
 
     memset(&frame, 0, sizeof(frame));
     frame.rax = 102U; /* x86_64 getuid */
-    syscall_handler(&frame);
+    ks_handler(&frame);
     if (frame.rax != 1000U)
         return 2;
 
@@ -174,7 +174,7 @@ int stb_run_smoke(void)
     memset(&frame, 0, sizeof(frame));
     frame.rax = 63U; /* x86_64 uname */
     frame.rdi = (uint64_t)(uintptr_t)uts;
-    syscall_handler(&frame);
+    ks_handler(&frame);
     if (frame.rax != 0U)
         return 3;
     if (uts->sysname[0] != 'L' || uts->sysname[1] != 'i' ||
@@ -194,7 +194,7 @@ int stb_run_smoke(void)
         frame.rax = 137U; /* x86_64 statfs */
         frame.rdi = (uint64_t)(uintptr_t)path;
         frame.rsi = (uint64_t)(uintptr_t)sfs;
-        syscall_handler(&frame);
+        ks_handler(&frame);
         if (frame.rax != 0U)
             return 5;
         if (sfs->f_type != 0xEF53 || sfs->f_bsize != 4096)
@@ -205,7 +205,7 @@ int stb_run_smoke(void)
         frame.rax = 86U; /* x86_64 link */
         frame.rdi = (uint64_t)(uintptr_t)path;
         frame.rsi = (uint64_t)(uintptr_t)sfs;
-        syscall_handler(&frame);
+        ks_handler(&frame);
         if ((int64_t)frame.rax != -EPERM)
             return 7;
     }

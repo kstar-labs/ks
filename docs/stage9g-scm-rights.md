@@ -5,7 +5,7 @@ fd 在发送时复制到接收端的 fd 表，接收端 recvmsg 得到新的 fd 
 
 ## host net ops
 
-[`syscall_host.h`](../vendor/avatar-next/include/syscall_host.h) 增加：
+[`ks_host.h`](../vendor/avatar-next/include/ks_host.h) 增加：
 
 ```c
 int (*send_fds)(int fd, const void *buf, uint64_t len, int flags,
@@ -39,7 +39,7 @@ int fds[4];
 
 ## 库侧
 
-[`syscall_host_net.c`](../vendor/avatar-next/kernel/linux/syscall_host_net.c)：
+[`ks_host_net.c`](../vendor/avatar-next/kernel/linux/ks_host_net.c)：
 
 - `hostnet_sendmsg_handler()` 解析控制 buffer 中的 cmsg：
   - `cmsg_len`、SOL_SOCKET、SCM_RIGHTS；

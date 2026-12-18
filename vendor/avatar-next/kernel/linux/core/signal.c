@@ -18,20 +18,20 @@
 */
 #include "linux/syscall.h"
 #include "linux/syscall_internal.h"
-#include "linux/syscall_lab_config.h"
-#include "syscall_host.h"
+#include "linux/ks_config.h"
+#include "ks_host.h"
 #include "klog.h"
 #include "task/task.h"
 #include "linux/signal.h"
 #include "string.h"
 #include "arch.h"
 #include "exception.h"
-#if SYSCALL_LAB_ENABLE_MM
+#if KS_ENABLE_MM
 #include "mm/user_layout.h"
 #endif
 
 /* ── deliver_pending_signals ────────────────────────────────────
-   在 syscall 即将返回用户态前调用(且 syscall_abi_set_ret 已执行)。
+   在 syscall 即将返回用户态前调用(且 ks_abi_set_ret 已执行)。
    选取最低编号的待投递信号, 执行 SIG_DFL / SIG_IGN / 用户 handler。
    用户 handler 通过在用户栈上构建 sigframe 实现。
    ───────────────────────────────────────────────────────────────
@@ -102,14 +102,14 @@ void deliver_pending_signals(task_t *t, trap_frame_t *frame)
     */
 #if ARCH_X86_64
     {
-#if SYSCALL_LAB_ENABLE_MM
+#if KS_ENABLE_MM
         sa_restorer = USER_SIGRET_PAGE;
 #else
         /*
          * Stage 3: the fixed user signal-return page is host memory-layout
          * information, not an in-library mm constant.
          */
-        sa_restorer = syscall_lab_sigret_page();
+        sa_restorer = ks_sigret_page();
 #endif
         uint64_t usp = frame->rsp & ~15ULL; /* 16 字节对齐 */
         usp -= sizeof(trap_frame_t);
@@ -351,7 +351,7 @@ void sigreturn_handler(uint64_t regs[6], task_t *current, trap_frame_t *frame)
         current->sig_frame_sp = 0;
         /* 恢复信号投递前的 blocked_sigs */
         current->blocked_sigs = current->sig_saved_blocked;
-        /* 让 syscall_abi_set_ret 写入已恢复帧中的正确寄存器值(幂等) */
+        /* 让 ks_abi_set_ret 写入已恢复帧中的正确寄存器值(幂等) */
 #if ARCH_X86_64
         regs[0] = frame->rax;
 #elif ARCH_AARCH64

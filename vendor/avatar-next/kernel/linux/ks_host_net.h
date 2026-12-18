@@ -3,8 +3,8 @@
 
    Host-backed network syscall handlers used when NET=1 and native net is off.
 */
-#ifndef KERNEL_SYSCALL_HOST_NET_H
-#define KERNEL_SYSCALL_HOST_NET_H
+#ifndef KERNEL_KS_HOST_NET_H
+#define KERNEL_KS_HOST_NET_H
 
 #include "types.h"
 
@@ -24,4 +24,4 @@ void hostnet_shutdown_handler(uint64_t regs[6]);
 void hostnet_sendmsg_handler(uint64_t regs[6]);
 void hostnet_recvmsg_handler(uint64_t regs[6]);
 
-#endif /* KERNEL_SYSCALL_HOST_NET_H */
+#endif /* KERNEL_KS_HOST_NET_H */

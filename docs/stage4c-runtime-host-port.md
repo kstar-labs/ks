@@ -8,7 +8,7 @@ Stage 4B 之后剩下 11 个缺失 include：8 个架构/ABI 头，以及 `arg.h
 
 ### 1. 宿主日志/控制台 port
 
-`include/syscall_host.h` 增加 `struct syscall_host_log_ops`：
+`include/ks_host.h` 增加 `struct ks_host_log_ops`：
 
 - `vprintf(level, module, fmt, va_list)`：格式化日志；
 - `vformat(buf, size, fmt, va_list)`：可选的 C99 `snprintf` 语义格式化，供
@@ -16,15 +16,15 @@ Stage 4B 之后剩下 11 个缺失 include：8 个架构/ABI 头，以及 `arg.h
 - `write(buf, len)`：原始控制台/日志输出，供私有 `SYS_WRITE` ABI 使用。
 
 实现位于
-[`kernel/linux/syscall_host_log.c`](../vendor/avatar-next/kernel/linux/syscall_host_log.c)，
-通过 `syscall_lab_set_log_ops()` 注册。
+[`kernel/linux/ks_host_log.c`](../vendor/avatar-next/kernel/linux/ks_host_log.c)，
+通过 `ks_set_log_ops()` 注册。
 
 行为：
 
 - 未注册 `vprintf`：格式化日志是空操作；
-- 未注册 `vformat`：`syscall_lab_log_format()` 清空缓冲区并返回 `-1`，trace
+- 未注册 `vformat`：`ks_log_format()` 清空缓冲区并返回 `-1`，trace
   renderer 因此输出空文本，不影响 syscall 分发；
-- 未注册 `write`：`syscall_lab_log_write()` 返回 `-ENOSYS`，私有 `SYS_WRITE`
+- 未注册 `write`：`ks_log_write()` 返回 `-ENOSYS`，私有 `SYS_WRITE`
   不会伪装成功；
 - 库内不再解析 `klog.h`、不再声明/调用 `my_vsnprintf()`，也不再引用
   `g_log_level` / `g_log_module_mask` / `klog_cpu_id` / `kprintf`。
@@ -32,28 +32,28 @@ Stage 4B 之后剩下 11 个缺失 include：8 个架构/ABI 头，以及 `arg.h
 ### 2. 库内日志兼容层
 
 新增
-[`include/syscall_lab_log.h`](../vendor/avatar-next/include/syscall_lab_log.h)：
+[`include/ks_log.h`](../vendor/avatar-next/include/ks_log.h)：
 
-- 定义 `SYSCALL_LAB_LOG_LEVEL`（0 none / 1 error / 2 warn / 3 info / 4 debug /
+- 定义 `KS_LOG_LEVEL`（0 none / 1 error / 2 warn / 3 info / 4 debug /
   5 trace），默认 3，可在编译参数覆盖；
 - 保留 avatar-next 的模块位号（`LOG_MODULE_SYSCALL` 等）；
 - 提供 active syscall 代码使用的 `KLOG_INFO`、`KLOG_SYSCALL`、
   `KLOG_WARN_ONCE`、`KLOG_MODULE_DEBUG` 等宏，统一转发到 host log ops；
 - `_ONCE` 宏仍保持每个调用点一次的状态语义。
 
-`syscall_trace.c` 的 `trace_snprintf()` 改为调用 host 的 `syscall_lab_log_format()`
+`syscall_trace.c` 的 `trace_snprintf()` 改为调用 host 的 `ks_log_format()`
 （`vformat`），dump 用 `KLOG_MODULE_DEBUG` 走 `vprintf`，不再需要
 `my_vsnprintf`。
 
 ### 3. 编译器 va_list 与 C 运行时契约
 
-- [`include/syscall_lab_arg.h`](../vendor/avatar-next/include/syscall_lab_arg.h)：
+- [`include/ks_arg.h`](../vendor/avatar-next/include/ks_arg.h)：
   GCC/Clang 的 `__builtin_va_list` 兼容层，独立于宿主 include 目录；
-- [`include/syscall_lab_string.h`](../vendor/avatar-next/include/syscall_lab_string.h)：
+- [`include/ks_string.h`](../vendor/avatar-next/include/ks_string.h)：
   库使用的 host C 运行时契约：`memcpy`、`memset`、`strlen`。
 
 kt-demo 的 `host/lib/string.c` 已经提供这三个符号，因此 Stage 6 接入时不需要再
-复制实现到 syscall 库；`string.h` 的声明归属由库内的 `syscall_lab_string.h` 明确。
+复制实现到 syscall 库；`string.h` 的声明归属由库内的 `ks_string.h` 明确。
 
 active 文件不再 include `arg.h`、`klog.h`、`string.h`。原 `klog.h`/`string.h`
 仍存在于原始 core/FS 代码中（由 native 模式保留），没有删除。
@@ -118,7 +118,7 @@ strlen
 也就是 host C runtime 契约里的三个符号。日志/格式化/任务/core 符号都已经在库内
 闭环；Stage 6 的 kt-demo 正好已经有这三个函数的实现。
 
-另外用 `SYSCALL_LAB_ENABLE_NATIVE_TASK=1`、`LOG_LEVEL=4` 编译了
+另外用 `KS_ENABLE_NATIVE_TASK=1`、`LOG_LEVEL=4` 编译了
 `syscall.c`、`syscall_trace.c` 和原始 core 文件，确认 native 模式仍能通过
 `-Werror`；native 模式下的日志/字符串 include 仍走 avatar-next 的原始头。
 

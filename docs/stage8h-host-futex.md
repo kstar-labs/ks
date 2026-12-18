@@ -5,19 +5,19 @@ timeout，宿主用 kt wait queue 阻塞线程、按进程地址空间 + 用户�
 
 ## host task port
 
-[`syscall_host.h`](../vendor/avatar-next/include/syscall_host.h) 新增：
+[`ks_host.h`](../vendor/avatar-next/include/ks_host.h) 新增：
 
 ```c
 int (*futex_wait)(uint64_t uaddr, uint32_t expected, uint64_t deadline_ns);
 int (*futex_wake)(uint64_t uaddr, int count);
 ```
 
-`syscall_lab_futex_wait()` / `syscall_lab_futex_wake()` 在未注册时返回
+`ks_futex_wait()` / `ks_futex_wake()` 在未注册时返回
 `-ENOSYS`。
 
 ## 库侧
 
-[`syscall_host_core.c`](../vendor/avatar-next/kernel/linux/syscall_host_core.c)
+[`ks_host_core.c`](../vendor/avatar-next/kernel/linux/ks_host_core.c)
 的 `futex_handler()`：
 
 - 屏蔽 `FUTEX_PRIVATE_FLAG` 和 `FUTEX_CLOCK_REALTIME`；

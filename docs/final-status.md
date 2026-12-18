@@ -7,7 +7,7 @@
 
 ### Stage 7：host fd/文件系统接口
 
-- 库通过 `syscall_host_file_ops` 把 FS/FD/IO 接到宿主，不再直接使用内核 mm；
+- 库通过 `ks_host_file_ops` 把 FS/FD/IO 接到宿主，不再直接使用内核 mm；
 - host fd/ramfs：openat/read/write/close/fstat/lseek、mkdir/unlink/rename、
   fcntl/getdents64、pipe/poll/readv/writev、eventfd/select/epoll、TTY ioctl；
 - lwext4 作为磁盘文件系统后端挂载在 `/ext4/`，启动时在 RAM blockdev 上
@@ -36,9 +36,9 @@
 
 ## 库与宿主边界
 
-- 库保持 standalone 构建；x86 kt-demo 使用 `SYSCALL_LAB_ENABLE_FS=1`、
+- 库保持 standalone 构建；x86 kt-demo 使用 `KS_ENABLE_FS=1`、
   `PROC_CREATE=1`、`EXEC=1`、`NET=1`，native FS/net/task 模块关闭；
-- 宿主通过 `syscall_host.h` 的 memory/file/task/net/system/log ops 提供实现；
+- 宿主通过 `ks_host.h` 的 memory/file/task/net/system/log ops 提供实现；
 - km 仍是独立 STB 单头（0.3.0），不依赖 kt；
 - 被关闭的 avatar-next 原始实现均以 `#if` 保留，未删除。
 

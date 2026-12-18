@@ -7,20 +7,20 @@ trap frame。当前 exec 的可执行文件来自 kt-demo ramfs 中的内置只�
 
 ## host task port
 
-[`syscall_host.h`](../vendor/avatar-next/include/syscall_host.h) 新增：
+[`ks_host.h`](../vendor/avatar-next/include/ks_host.h) 新增：
 
 ```c
 int (*exec_current)(const char *path, char *const argv[],
                     char *const envp[], void *frame);
 ```
 
-[`syscall_host_task.c`](../vendor/avatar-next/kernel/linux/syscall_host_task.c)
-提供 `syscall_lab_exec_current()`；未注册时返回 `-ENOSYS`。
+[`ks_host_task.c`](../vendor/avatar-next/kernel/linux/ks_host_task.c)
+提供 `ks_exec_current()`；未注册时返回 `-ENOSYS`。
 
 ## 库侧
 
-- `SYSCALL_LAB_ENABLE_EXEC` 在 host 模式不再要求 native task/mm；kt-demo 以
-  `-DSYSCALL_LAB_ENABLE_EXEC=1` 构建；
+- `KS_ENABLE_EXEC` 在 host 模式不再要求 native task/mm；kt-demo 以
+  `-DKS_ENABLE_EXEC=1` 构建；
 - `syscall.c` 的 host 模式 `execve` 调用 `host_execve_handler()`；
   `execveat` 暂返回 `-ENOSYS`；
 - `host_execve_handler()`：

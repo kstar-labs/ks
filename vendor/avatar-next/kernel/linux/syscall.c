@@ -4,22 +4,22 @@
    Copyright (c) 2026 Avatar OS project
 */
 
-#include "linux/syscall_lab_config.h"
-#include "syscall_host.h"
+#include "linux/ks_config.h"
+#include "ks_host.h"
 
 /*
- * Stage 7: SYSCALL_LAB_ENABLE_FS selects the file syscall frontend. The
+ * Stage 7: KS_ENABLE_FS selects the file syscall frontend. The
  * original avatar-next fs/io implementation remains behind
- * SYSCALL_LAB_ENABLE_NATIVE_FS; the default host-backed frontend calls the
- * file/fd host port in syscall_host.h.
+ * KS_ENABLE_NATIVE_FS; the default host-backed frontend calls the
+ * file/fd host port in ks_host.h.
  */
-#if SYSCALL_LAB_ENABLE_FS
+#if KS_ENABLE_FS
 #include "fs/kernel_stat.h"
-#include "linux/syscall_host_fs.h"
+#include "linux/ks_host_fs.h"
 #endif
 
-#if SYSCALL_LAB_ENABLE_NET && !SYSCALL_LAB_ENABLE_NATIVE_NET
-#include "linux/syscall_host_net.h"
+#if KS_ENABLE_NET && !KS_ENABLE_NATIVE_NET
+#include "linux/ks_host_net.h"
 #endif
 
 #include "linux/syscall.h"
@@ -28,7 +28,7 @@
 /* ext4 镜像 write_time 作为墙上时钟基准，见 sys_gettimeofday()。 */
 static uint64_t g_wall_time_base_s;
 #include "linux/syscall_trace.h"
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_NATIVE_TASK
 #include "linux/core/futex.h"
 #include "task/task.h"
 #include "task/sched.h"
@@ -36,27 +36,27 @@ static uint64_t g_wall_time_base_s;
 #include "task/cpu.h"
 #include "time/itimer.h"
 #endif
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_NATIVE_TASK
 #include "klog.h"
 #else
-#include "syscall_lab_log.h"
+#include "ks_log.h"
 #endif
-#if SYSCALL_LAB_ENABLE_MM
+#if KS_ENABLE_MM
 #include "mm/user_layout.h"
 #endif
-#if SYSCALL_LAB_ENABLE_MM
+#if KS_ENABLE_MM
 #include "mm/mm_vm.h"
 #include "mm/pmm.h"
 #endif
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_NATIVE_TASK
 #include "string.h"
 #else
-#include "syscall_lab_string.h"
+#include "ks_string.h"
 #endif
 #include "arch.h"
 #include "exception.h"
-#include "syscall_abi.h"
-#if SYSCALL_LAB_ENABLE_NATIVE_FS
+#include "ks_abi.h"
+#if KS_ENABLE_NATIVE_FS
 #include "fs/vfs.h"
 #include <ext4.h>
 #include <ext4_errno.h>
@@ -65,12 +65,12 @@ static uint64_t g_wall_time_base_s;
 #include "arch/riscv64/satp_utils.h"
 #endif
 
-#if SYSCALL_LAB_ENABLE_NATIVE_FS
+#if KS_ENABLE_NATIVE_FS
 #include "linux/fs/fd/fd_pool.h"
 #include "linux/fs/path/path.h"
 #endif
 
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_NATIVE_TASK
 #ifdef TASK_INFRA_TEST
 #include "spinlock.h"
 #include "task/completion.h"
@@ -109,13 +109,13 @@ static completion_t *test_completion_get(uint64_t id)
     return &g_test_completion[id];
 }
 #endif /* TASK_INFRA_TEST */
-#endif /* SYSCALL_LAB_ENABLE_NATIVE_TASK */
+#endif /* KS_ENABLE_NATIVE_TASK */
 
 /* ─────────────────────────────────────────────────────────────────
    Unblock parent waiting for a specific child (or any child)
    ─────────────────────────────────────────────────────────────────
 */
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_NATIVE_TASK
 /* g_task_pool / g_slot_occupied defined as non-static in task.c */
 extern task_t g_task_pool[TASK_MAX];
 extern bool g_slot_occupied[TASK_MAX];
@@ -163,7 +163,7 @@ void task_exit_notify(task_t *child)
 {
     notify_parent_wait(child);
 }
-#endif /* SYSCALL_LAB_ENABLE_NATIVE_TASK */
+#endif /* KS_ENABLE_NATIVE_TASK */
 
 /* syscall entry counter(brk.c 等的调试日志会引用) */
 volatile uint32_t g_syscall_entry_count = 0;
@@ -298,7 +298,7 @@ static void x86_translate_syscall(uint64_t *nr, uint64_t regs[9])
         *nr = LINUX_SYS_SCHED_YIELD;
         break; /* sched_yield */
     case 26:
-#if SYSCALL_LAB_ENABLE_FS
+#if KS_ENABLE_FS
         *nr = SYSCALL_STUB_OK;
 #else
         *nr = SYSCALL_STUB_ENOSYS;
@@ -809,7 +809,7 @@ static void x86_translate_syscall(uint64_t *nr, uint64_t regs[9])
                  拿到的 errno 是 ESRCH(3) 而不是 ENOSYS；
          x86 204 = sched_getaffinity，内部 204 = getsockname → busybox nproc
                  报 "can't get pid 0's affinity: Bad file descriptor"。
-       统一打上 UNKNOWN 标记，由 syscall_handler 记一条 Unknown + 返回 ENOSYS。
+       统一打上 UNKNOWN 标记，由 ks_handler 记一条 Unknown + 返回 ENOSYS。
 
        例外：Avatar 私有 syscall 号段（apps 直接 syscall 的 SYS_*）必须原样
        放行 —— 0x4000 是文件操作、0x5000 是进程/内存/时间。它们远大于
@@ -856,14 +856,14 @@ static void reboot_handler(uint64_t regs[9])
      */
     if (cmd == LINUX_REBOOT_CMD_RESTART) {
         KLOG_INFO("[reboot] restart requested\n");
-        int rc = syscall_lab_reboot();
+        int rc = ks_reboot();
         regs[0] = (uint64_t)(int64_t)(rc < 0 ? rc : 0);
         return;
     }
 
     if (cmd == LINUX_REBOOT_CMD_POWER_OFF) {
         KLOG_INFO("[reboot] poweroff requested\n");
-        int rc = syscall_lab_shutdown();
+        int rc = ks_shutdown();
         regs[0] = (uint64_t)(int64_t)(rc < 0 ? rc : 0);
         return;
     }
@@ -871,7 +871,7 @@ static void reboot_handler(uint64_t regs[9])
     regs[0] = (uint64_t)(int64_t)-EINVAL;
 }
 
-#if !SYSCALL_LAB_ENABLE_FS
+#if !KS_ENABLE_FS
 /*
    Basic Linux write console host path. With FS off there is no fd/VFS layer;
    fd 1/2 still need to work for early userspace and the Stage 5 smoke test.
@@ -906,7 +906,7 @@ static void host_console_write_handler(uint64_t regs[6])
             regs[0] = (done > 0) ? done : (uint64_t)(int64_t)-EFAULT;
             return;
         }
-        if (syscall_lab_log_write(kbuf, n) < 0) {
+        if (ks_log_write(kbuf, n) < 0) {
             regs[0] = (done > 0) ? done : (uint64_t)(int64_t)-ENOSYS;
             return;
         }
@@ -914,19 +914,19 @@ static void host_console_write_handler(uint64_t regs[6])
     }
     regs[0] = done;
 }
-#endif /* !SYSCALL_LAB_ENABLE_FS */
+#endif /* !KS_ENABLE_FS */
 
 /* ─────────────────────────────────────────────────────────────────
    Main syscall dispatcher
    ─────────────────────────────────────────────────────────────────
 */
-void syscall_handler(trap_frame_t *frame)
+void ks_handler(trap_frame_t *frame)
 {
     g_syscall_entry_count++;
-    uint64_t syscall_num = syscall_abi_nr(frame);
-#if ARCH_X86_64 && !SYSCALL_LAB_ENABLE_NATIVE_TASK
+    uint64_t syscall_num = ks_abi_nr(frame);
+#if ARCH_X86_64 && !KS_ENABLE_NATIVE_TASK
     {
-        struct syscall_host_signal_state *sigstate = syscall_lab_signal_state();
+        struct ks_host_signal_state *sigstate = ks_signal_state();
 
         if (sigstate != NULL) {
             sigstate->restart_syscall_nr = syscall_num;
@@ -937,7 +937,7 @@ void syscall_handler(trap_frame_t *frame)
 #endif
     uint64_t regs[9] = { 0 };
     for (int i = 0; i < 6; i++) {
-        regs[i] = syscall_abi_arg(frame, i);
+        regs[i] = ks_abi_arg(frame, i);
     }
 
 #if ARCH_X86_64
@@ -953,22 +953,22 @@ void syscall_handler(trap_frame_t *frame)
             KLOG_SYSCALL("[syscall:x86] raw=%llu -> stub0 args=[0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx]\n",
                          raw_syscall_num, regs[0], regs[1], regs[2], regs[3], regs[4], regs[5]);
         }
-        syscall_abi_set_ret(frame, 0);
+        ks_abi_set_ret(frame, 0);
         return;
     }
     if (syscall_num == SYSCALL_STUB_ENOSYS) {
         KLOG_SYSCALL("[syscall:x86] raw=%llu -> stub ENOSYS\n", raw_syscall_num);
-        syscall_abi_set_ret(frame, (uint64_t)(int64_t)-ENOSYS);
+        ks_abi_set_ret(frame, (uint64_t)(int64_t)-ENOSYS);
         return;
     }
     if (syscall_num == SYSCALL_STUB_UNKNOWN) {
         KLOG_WARN_ONCE("[syscall] Unknown syscall: %llu\n", raw_syscall_num);
-        syscall_abi_set_ret(frame, (uint64_t)(int64_t)-ENOSYS);
+        ks_abi_set_ret(frame, (uint64_t)(int64_t)-ENOSYS);
         return;
     }
 #endif
 
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_NATIVE_TASK
     task_t *current = task_current();
     bool trace_sc = (current != NULL && current->is_user_process);
     uint32_t trace_tid = current ? current->id : 0U;
@@ -976,11 +976,11 @@ void syscall_handler(trap_frame_t *frame)
     /*
        Host-backed mode: kernel/linux/core is not compiled. The switch keeps
        handler signatures with task_t for source compatibility, but the minimal
-       host core ignores the pointer and uses syscall_host_task_ops instead.
+       host core ignores the pointer and uses ks_host_task_ops instead.
     */
     task_t *current = NULL;
-    bool trace_sc = syscall_lab_current_is_user_process();
-    uint32_t trace_tid = syscall_lab_current_tid();
+    bool trace_sc = ks_current_is_user_process();
+    uint32_t trace_tid = ks_current_tid();
     uint64_t syscall_start_ns = kernel_get_ns();
 #endif
 
@@ -992,7 +992,7 @@ void syscall_handler(trap_frame_t *frame)
     syscall_trace_enter((uint16_t)trace_tid, (uint32_t)syscall_num, regs[0], regs[1], regs[2]);
 
     if (trace_sc) {
-#if SYSCALL_LAB_ENABLE_MM
+#if KS_ENABLE_MM
         KLOG_SYSCALL(
             "[strace] pid=%u %s(%llu) a0=0x%llx a1=0x%llx a2=0x%llx a3=0x%llx a4=0x%llx a5=0x%llx heap=0x%llx mmap_next=0x%llx\n",
             trace_tid, syscall_trace_name(syscall_num), syscall_num, regs[0], regs[1], regs[2], regs[3], regs[4],
@@ -1010,11 +1010,11 @@ void syscall_handler(trap_frame_t *frame)
      * 每次 syscall 入口 poll UART：弥补关中断期间 timer 无法触发的窗口。
      * 这是原生 tty 的职责；host-backed FS 不编译 tty。
      */
-#if SYSCALL_LAB_ENABLE_NATIVE_FS
+#if KS_ENABLE_NATIVE_FS
     signal_check_uart();
 #endif
 
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_NATIVE_TASK
     /* 开始 syscall stime 计时 */
     if (current && current->is_user_process)
         current->sc_entry_ns = kernel_get_ns();
@@ -1024,7 +1024,7 @@ void syscall_handler(trap_frame_t *frame)
     /* if (current && current->id >= 7) */
 
     switch (syscall_num) {
-#if SYSCALL_LAB_ENABLE_AVATAR_ABI
+#if KS_ENABLE_AVATAR_ABI
     /* ── 自定义系统调用(向后兼容)────────────────────────── */
     case SYS_EXIT:
         sys_exit((int)regs[0]);
@@ -1038,7 +1038,7 @@ void syscall_handler(trap_frame_t *frame)
     case SYS_SLEEP:
         regs[0] = sys_sleep(regs[0]);
         break;
-#if SYSCALL_LAB_ENABLE_EXEC
+#if KS_ENABLE_EXEC
     case SYS_EXECVE: {
         const char *pathname = (const char *)regs[0];
         char **argv = (char **)regs[1];
@@ -1046,7 +1046,7 @@ void syscall_handler(trap_frame_t *frame)
         regs[0] = sys_execve(pathname, argv, envp, frame);
         break;
     }
-#endif /* SYSCALL_LAB_ENABLE_EXEC */
+#endif /* KS_ENABLE_EXEC */
     case SYS_BRK: {
         void *addr = (void *)regs[0];
         regs[0] = (uint64_t)sys_brk(addr);
@@ -1077,7 +1077,7 @@ void syscall_handler(trap_frame_t *frame)
         regs[0] = sys_gettimeofday((struct timeval *)regs[0], (void *)regs[1]);
         break;
     }
-#endif /* SYSCALL_LAB_ENABLE_AVATAR_ABI */
+#endif /* KS_ENABLE_AVATAR_ABI */
 
     /* ── Linux AArch64 标准系统调用 ─────────────────────────────── */
 
@@ -1094,8 +1094,8 @@ void syscall_handler(trap_frame_t *frame)
         reboot_handler(regs);
         break;
 
-#if SYSCALL_LAB_ENABLE_PROC_CREATE
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_PROC_CREATE
+#if KS_ENABLE_NATIVE_TASK
     case LINUX_SYS_CLONE:
         clone_handler(regs, task_current(), frame);
         break;
@@ -1104,10 +1104,10 @@ void syscall_handler(trap_frame_t *frame)
         host_clone_handler(regs, frame);
         break;
 #endif
-#endif /* SYSCALL_LAB_ENABLE_PROC_CREATE */
+#endif /* KS_ENABLE_PROC_CREATE */
 
-#if SYSCALL_LAB_ENABLE_EXEC
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_EXEC
+#if KS_ENABLE_NATIVE_TASK
     case LINUX_SYS_EXECVE:
         execve_handler(regs, frame);
         break;
@@ -1124,7 +1124,7 @@ void syscall_handler(trap_frame_t *frame)
         regs[0] = (uint64_t)(int64_t)-ENOSYS;
         break;
 #endif
-#endif /* SYSCALL_LAB_ENABLE_EXEC */
+#endif /* KS_ENABLE_EXEC */
 
     case LINUX_SYS_WAIT4:
         wait_handler(regs, current);
@@ -1205,17 +1205,17 @@ void syscall_handler(trap_frame_t *frame)
         break;
 
     /*
-     * syscall-lab stage 1: filesystem/fd/io disabled.
-     * Original cases are kept below; enable SYSCALL_LAB_ENABLE_FS to restore.
+     * ks stage 1: filesystem/fd/io disabled.
+     * Original cases are kept below; enable KS_ENABLE_FS to restore.
      * While disabled, write(1/2) uses the host console path; the remaining
      * fd/VFS syscall numbers fall through to the default ENOSYS handler.
      */
-#if !SYSCALL_LAB_ENABLE_FS
+#if !KS_ENABLE_FS
     case LINUX_SYS_WRITE:
         host_console_write_handler(regs);
         break;
 #endif
-#if SYSCALL_LAB_ENABLE_FS
+#if KS_ENABLE_FS
     /* --- 文件描述符 --- */
     case LINUX_SYS_READ:
         read_handler(regs, current);
@@ -1271,7 +1271,7 @@ void syscall_handler(trap_frame_t *frame)
         break;
 
     case LINUX_SYS_MKDIRAT: {
-#if SYSCALL_LAB_ENABLE_NATIVE_FS
+#if KS_ENABLE_NATIVE_FS
         /* mkdirat(dirfd, pathname, mode) */
         int dirfd = (int)(int32_t)regs[0];
         const char *upath = (const char *)regs[1];
@@ -1343,7 +1343,7 @@ void syscall_handler(trap_frame_t *frame)
 
     case LINUX_SYS_FSYNC:
     case LINUX_SYS_FDATASYNC: {
-#if SYSCALL_LAB_ENABLE_NATIVE_FS
+#if KS_ENABLE_NATIVE_FS
         int fd = (int)regs[0];
         fd_obj_t *obj = (fd >= 0 && fd < (int)TASK_MAX_FD) ? task_get_fd(current, fd) : NULL;
         int rc;
@@ -1361,7 +1361,7 @@ void syscall_handler(trap_frame_t *frame)
     }
 
     case LINUX_SYS_FTRUNCATE: {
-#if SYSCALL_LAB_ENABLE_NATIVE_FS
+#if KS_ENABLE_NATIVE_FS
         int fd = (int)regs[0];
         int64_t length = (int64_t)regs[1];
         if (fd < 3 || fd >= (int)TASK_MAX_FD) {
@@ -1436,7 +1436,7 @@ void syscall_handler(trap_frame_t *frame)
     case LINUX_SYS_EVENTFD2:
         eventfd2_handler(regs, current);
         break;
-#endif /* SYSCALL_LAB_ENABLE_FS */
+#endif /* KS_ENABLE_FS */
 
     /* --- 信号系统(实现位于 kernel/linux/signal.c)--- */
     case LINUX_SYS_RT_SIGACTION:
@@ -1514,8 +1514,8 @@ void syscall_handler(trap_frame_t *frame)
         }
 
         memset(&si, 0, sizeof(si));
-        si.uptime = (int64_t)(syscall_lab_uptime_ms() / 1000ULL);
-#if SYSCALL_LAB_ENABLE_MM
+        si.uptime = (int64_t)(ks_uptime_ms() / 1000ULL);
+#if KS_ENABLE_MM
         if (pmm_is_initialized()) {
             si.totalram = pmm_get_total_pages(&g_pmm);
             si.freeram = pmm_get_free_pages(&g_pmm);
@@ -1523,18 +1523,18 @@ void syscall_handler(trap_frame_t *frame)
         si.mem_unit = PAGE_SIZE;
 #else
         /* Stage 3: memory information is a host memory port. */
-        si.totalram = syscall_lab_total_pages();
-        si.freeram = syscall_lab_free_pages();
-        si.mem_unit = syscall_lab_page_size();
+        si.totalram = ks_total_pages();
+        si.freeram = ks_free_pages();
+        si.mem_unit = ks_page_size();
 #endif
 
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_NATIVE_TASK
         for (uint32_t i = 0; i < TASK_MAX; i++) {
             if (g_slot_occupied[i] && g_task_pool[i].state != TASK_DEAD && g_task_pool[i].state != TASK_ALLOCATING)
                 procs++;
         }
 #else
-        procs = (uint16_t)syscall_lab_process_count();
+        procs = (uint16_t)ks_process_count();
 #endif
         si.procs = procs;
 
@@ -1551,7 +1551,7 @@ void syscall_handler(trap_frame_t *frame)
     case LINUX_SYS_GETCPU: {
         uint64_t ucpu = regs[0];
         uint64_t unode = regs[1];
-        uint32_t cpu = syscall_lab_current_cpu();
+        uint32_t cpu = ks_current_cpu();
         uint32_t node = 0;
 
         if (ucpu && copy_to_user_bytes(&cpu, (void *)ucpu, sizeof(cpu)) < 0) {
@@ -1585,7 +1585,7 @@ void syscall_handler(trap_frame_t *frame)
         break;
     }
 
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_NATIVE_TASK
 #ifdef TASK_INFRA_TEST
     case AVATAR_SYS_COMPLETION_WAIT: {
         completion_t *c = test_completion_get(regs[0]);
@@ -1617,7 +1617,7 @@ void syscall_handler(trap_frame_t *frame)
         break;
     }
 #endif /* TASK_INFRA_TEST */
-#endif /* SYSCALL_LAB_ENABLE_NATIVE_TASK */
+#endif /* KS_ENABLE_NATIVE_TASK */
 
     case LINUX_SYS_NANOSLEEP:
         nanosleep_handler(regs);
@@ -1647,7 +1647,7 @@ void syscall_handler(trap_frame_t *frame)
         /* 用户指针必须经 copy_to_user_bytes, 不能裸解引用 */
         uint64_t ru[18]; /* sizeof(struct rusage) == 144 */
         memset(ru, 0, sizeof(ru));
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_NATIVE_TASK
         if (current && current->is_user_process && who != -1) {
             /* 用与 /proc 统计一致的"墙钟 - 内核时间"算活着的 utime；
                直接读 utime_ns 只有 task_exit 才会填。 */
@@ -1664,13 +1664,13 @@ void syscall_handler(trap_frame_t *frame)
             ru[3] = (stime % 1000000000ULL) / 1000ULL;
         }
 #else
-        if (who != -1 && !syscall_lab_task_cpu_times_available()) {
+        if (who != -1 && !ks_task_cpu_times_available()) {
             regs[0] = (uint64_t)(int64_t)-ENOSYS;
             break;
         }
         if (who != -1) {
             uint64_t utime = 0, stime = 0;
-            syscall_lab_current_cpu_times(&utime, &stime);
+            ks_current_cpu_times(&utime, &stime);
 
             ru[0] = utime / 1000000000ULL;
             ru[1] = (utime % 1000000000ULL) / 1000ULL;
@@ -1715,7 +1715,7 @@ void syscall_handler(trap_frame_t *frame)
         break;
 
     case LINUX_SYS_MADVISE:
-#if SYSCALL_LAB_ENABLE_MM
+#if KS_ENABLE_MM
         regs[0] = 0;
 #else
         regs[0] = (uint64_t)(int64_t)-ENOSYS;
@@ -1731,11 +1731,11 @@ void syscall_handler(trap_frame_t *frame)
         break;
 
     /*
-     * syscall-lab stage 1: network disabled.
-     * Original cases are kept below; enable SYSCALL_LAB_ENABLE_NET to restore.
+     * ks stage 1: network disabled.
+     * Original cases are kept below; enable KS_ENABLE_NET to restore.
      */
-#if SYSCALL_LAB_ENABLE_NET
-#if SYSCALL_LAB_ENABLE_NATIVE_NET
+#if KS_ENABLE_NET
+#if KS_ENABLE_NATIVE_NET
     case LINUX_SYS_SOCKET:
         socket_handler(regs, current);
         break;
@@ -1796,7 +1796,7 @@ void syscall_handler(trap_frame_t *frame)
     case LINUX_SYS_SOCKETPAIR:
         socketpair_handler(regs, current);
         break;
-#else /* !SYSCALL_LAB_ENABLE_NATIVE_NET */
+#else /* !KS_ENABLE_NATIVE_NET */
     case LINUX_SYS_SOCKET:
         hostnet_socket_handler(regs);
         break;
@@ -1860,8 +1860,8 @@ void syscall_handler(trap_frame_t *frame)
     case LINUX_SYS_SOCKETPAIR:
         hostnet_socketpair_handler(regs);
         break;
-#endif /* SYSCALL_LAB_ENABLE_NATIVE_NET */
-#endif /* SYSCALL_LAB_ENABLE_NET */
+#endif /* KS_ENABLE_NATIVE_NET */
+#endif /* KS_ENABLE_NET */
 
     case LINUX_SYS_GETRANDOM:
         getrandom_handler(regs);
@@ -1882,10 +1882,10 @@ void syscall_handler(trap_frame_t *frame)
        so just acknowledge without doing anything.
     */
     /*
-     * syscall-lab stage 1: sync is filesystem-related; its cases follow FS.
+     * ks stage 1: sync is filesystem-related; its cases follow FS.
      * membarrier stays available because it is not a filesystem operation.
      */
-#if SYSCALL_LAB_ENABLE_FS
+#if KS_ENABLE_FS
     case 81:  /* riscv64 / aarch64 __NR_sync */
     case 162: /* x86_64  __NR_sync */
 #endif
@@ -1895,10 +1895,10 @@ void syscall_handler(trap_frame_t *frame)
         break;
 
     /*
-     * syscall-lab stage 1: filesystem operations disabled.
-     * Original cases are kept below; enable SYSCALL_LAB_ENABLE_FS to restore.
+     * ks stage 1: filesystem operations disabled.
+     * Original cases are kept below; enable KS_ENABLE_FS to restore.
      */
-#if SYSCALL_LAB_ENABLE_FS
+#if KS_ENABLE_FS
     case LINUX_SYS_LINKAT: /* riscv64/aarch64 __NR_linkat == 37 */
     case 265:              /* x86_64 __NR_linkat */
         linkat_handler(regs, current);
@@ -1934,11 +1934,11 @@ void syscall_handler(trap_frame_t *frame)
     case LINUX_SYS_FCHOWN:
         fchown_handler(regs, current);
         break;
-#endif /* SYSCALL_LAB_ENABLE_FS */
+#endif /* KS_ENABLE_FS */
 
     case 103:   /* riscv64/aarch64 __NR_setitimer */
     case 102: { /* riscv64/aarch64 __NR_getitimer */
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_NATIVE_TASK
         /*
            ITIMER_REAL(alarm/setitimer)。实现见 kernel/time/itimer.c。
 
@@ -2027,7 +2027,7 @@ void syscall_handler(trap_frame_t *frame)
     */
     case 122:   /* __NR_sched_setaffinity */
     case 123: { /* __NR_sched_getaffinity */
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_NATIVE_TASK
         uint64_t len = regs[1];
         uint8_t *umask = (uint8_t *)regs[2];
 
@@ -2118,10 +2118,10 @@ void syscall_handler(trap_frame_t *frame)
     }
 
     /*
-     * syscall-lab stage 1: filesystem/xattr operations disabled.
-     * Original cases are kept below; enable SYSCALL_LAB_ENABLE_FS to restore.
+     * ks stage 1: filesystem/xattr operations disabled.
+     * Original cases are kept below; enable KS_ENABLE_FS to restore.
      */
-#if SYSCALL_LAB_ENABLE_FS
+#if KS_ENABLE_FS
     case 0x7FFFFF00ULL: /* xattr stub：没有 xattr 存储 */
         regs[0] = (uint64_t)(int64_t)-ENOTSUP;
         break;
@@ -2160,7 +2160,7 @@ void syscall_handler(trap_frame_t *frame)
     case 227: /* riscv64/aarch64 __NR_msync */
         regs[0] = 0;
         break;
-#endif /* SYSCALL_LAB_ENABLE_FS */
+#endif /* KS_ENABLE_FS */
 
     case 258: /* riscv64 __NR_riscv_hwprobe: let libc fall back quietly. */
         regs[0] = (uint64_t)(int64_t)-ENOSYS;
@@ -2171,15 +2171,15 @@ void syscall_handler(trap_frame_t *frame)
         break;
 
     /*
-     * syscall-lab stage 1: filesystem operations disabled.
+     * ks stage 1: filesystem operations disabled.
      * Original statfs/fstatfs cases are kept below.
      */
-#if SYSCALL_LAB_ENABLE_FS
+#if KS_ENABLE_FS
     case 43:    /* riscv64/aarch64 __NR_statfs */
     case 44:    /* riscv64/aarch64 __NR_fstatfs */
     case 137:   /* x86_64 __NR_statfs */
     case 138: { /* x86_64 __NR_fstatfs */
-#if SYSCALL_LAB_ENABLE_NATIVE_FS
+#if KS_ENABLE_NATIVE_FS
         uint64_t *buf = (uint64_t *)((regs[0] && (syscall_num == 43 || syscall_num == 137)) ? regs[1] : regs[1]);
         if (!buf) {
             regs[0] = (uint64_t)(int64_t)-EFAULT;
@@ -2201,11 +2201,11 @@ void syscall_handler(trap_frame_t *frame)
 #endif
         break;
     }
-#endif /* SYSCALL_LAB_ENABLE_FS */
+#endif /* KS_ENABLE_FS */
 
     default:
         /*
-           FS/NET 被 SYSCALL_LAB_ENABLE_* 关闭时，对应 case 不编入，也会落到这里。
+           FS/NET 被 KS_ENABLE_* 关闭时，对应 case 不编入，也会落到这里。
            这些子系统入口当前返回 ENOSYS；后续会用显式 disabled 表项替代。
 
            连分类都没有 —— 说明内核确实缺这个入口(例如 clock_getres=229,
@@ -2218,12 +2218,12 @@ void syscall_handler(trap_frame_t *frame)
         break;
     }
 
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_NATIVE_TASK
     /* 结束 syscall stime 计时(EXIT 类 syscall 不会到达这里) */
     if (current && current->is_user_process && current->sc_entry_ns != 0) {
         uint64_t now_ns = kernel_get_ns();
         uint64_t dur_ns = (now_ns > current->sc_entry_ns) ? (now_ns - current->sc_entry_ns) : 0;
-        syscall_lab_syscall_latency(dur_ns, (uint32_t)syscall_num);
+        ks_syscall_latency(dur_ns, (uint32_t)syscall_num);
         current->stime_ns += dur_ns;
         current->sc_entry_ns = 0;
     }
@@ -2235,7 +2235,7 @@ void syscall_handler(trap_frame_t *frame)
     if (trace_sc) {
         uint64_t now_ns = kernel_get_ns();
         uint64_t dur_ns = (now_ns > syscall_start_ns) ? (now_ns - syscall_start_ns) : 0;
-        syscall_lab_syscall_latency(dur_ns, (uint32_t)syscall_num);
+        ks_syscall_latency(dur_ns, (uint32_t)syscall_num);
     }
 #endif
 
@@ -2249,20 +2249,20 @@ void syscall_handler(trap_frame_t *frame)
                      (int64_t)regs[0]);
     }
 
-    syscall_abi_set_ret(frame, regs[0]);
+    ks_abi_set_ret(frame, regs[0]);
 
     /* 在返回用户态前投递 pending 信号
-       注意：必须在 syscall_abi_set_ret 之后调用,
+       注意：必须在 ks_abi_set_ret 之后调用,
        这样 sigframe 里保存的帧已含有正确的 syscall 返回值。
 
        Stage 4B: 信号策略仍属于原始 avatar-next core。host-backed 模式下
        kernel/linux/core 不编译，宿主在 syscall 返回路径自行处理 pending 信号。
     */
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_NATIVE_TASK
     if (current && current->is_user_process)
         deliver_pending_signals(current, frame);
 #else
-    if (syscall_lab_current_is_user_process())
+    if (ks_current_is_user_process())
         deliver_pending_signals(NULL, frame);
 #endif
 }
@@ -2294,10 +2294,10 @@ int64_t sys_write(const char *str, uint64_t len)
     if (copy_from_user_bytes(str, kbuf, len) < 0)
         return -1;
 
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_NATIVE_TASK
     klog_write(kbuf, (size_t)len);
 #else
-    if (syscall_lab_log_write(kbuf, (uint64_t)len) < 0)
+    if (ks_log_write(kbuf, (uint64_t)len) < 0)
         return -ENOSYS;
 #endif
     return (int64_t)len;
@@ -2305,10 +2305,10 @@ int64_t sys_write(const char *str, uint64_t len)
 
 int64_t sys_yield(void)
 {
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_NATIVE_TASK
     task_yield();
 #else
-    if (syscall_lab_yield_current() < 0)
+    if (ks_yield_current() < 0)
         return -1;
 #endif
     return 0;
@@ -2316,14 +2316,14 @@ int64_t sys_yield(void)
 
 int64_t sys_getpid(void)
 {
-#if SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if KS_ENABLE_NATIVE_TASK
     task_t *current = task_current();
     return (int64_t)current->id;
 #else
     /* 私有 ABI 历史语义是返回线程 ID；Linux getpid 在 proc_ids_handler 中返回 tgid。 */
-    if (!syscall_lab_task_identity_available())
+    if (!ks_task_identity_available())
         return -1;
-    return (int64_t)syscall_lab_current_tid();
+    return (int64_t)ks_current_tid();
 #endif
 }
 
@@ -2332,7 +2332,7 @@ int64_t sys_sleep(uint64_t ms)
     if (ms == 0)
         return 0;
 
-    syscall_lab_delay_ms((uint32_t)ms);
+    ks_delay_ms((uint32_t)ms);
     return 0;
 }
 

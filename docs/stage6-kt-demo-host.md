@@ -16,7 +16,7 @@ kt-demo 的 [Makefile](../../Makefile) 直接编译库的 active 源文件（与
 - `host/syscall_lab/include` 是宿主的架构/基础类型适配头目录；
 - `-Isyscall-lab/vendor/avatar-next/include` 和 `.../kernel` 提供库的 ABI 与
   Linux internal 头；
-- `-DSYSCALL_LAB_MAX_CPUS=$(SMP)` 让 syscall trace ring 与实际 CPU 数一致。
+- `-DKS_MAX_CPUS=$(SMP)` 让 syscall trace ring 与实际 CPU 数一致。
 
 宿主适配头：
 
@@ -32,7 +32,7 @@ kt-demo 的 [Makefile](../../Makefile) 直接编译库的 active 源文件（与
 
 - `user_mode_init()` 末尾注册 memory/system/task/log 四组 host ops；
 - `user_syscall_dispatch(struct trap_frame *)` 改为调用
-  `syscall_handler(frame)`，原来的临时 switch 删除；
+  `ks_handler(frame)`，原来的临时 switch 删除；
 - memory ops 通过 `km_pgtable_walk()` 逐页取 PA，并在拷贝前检查
   `.attrs.user` 与读/写权限；非 user 页、未映射页或权限不足返回 `-EFAULT`；
   支持跨页 `copy_from_user`/`copy_to_user`、字符串拷贝和 range 检查；
@@ -46,7 +46,7 @@ kt-demo 的 [Makefile](../../Makefile) 直接编译库的 active 源文件（与
 
 库侧配合改动：
 
-- `syscall_host_task_ops.set_current_fs_base` 改为返回 `int`；
+- `ks_host_task_ops.set_current_fs_base` 改为返回 `int`；
   `arch_prctl(ARCH_SET_FS)` 会把宿主的 `-EINVAL` 原样返回。此前 void setter
   无法表达地址校验失败；
 - 实际写 MSR 仍由宿主执行，库内不直接写寄存器。

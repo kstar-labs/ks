@@ -15,40 +15,40 @@ pipe/tty/poll/epoll 和 lwext4 后置到 7B/7C。
 
 ## 特性开关与实现选择
 
-原 `SYSCALL_LAB_ENABLE_FS` 代码直接编译 avatar-next 的 VFS/fd/ext4 实现，依赖
+原 `KS_ENABLE_FS` 代码直接编译 avatar-next 的 VFS/fd/ext4 实现，依赖
 native task 和 native mm。Stage 7 把它拆成两层：
 
 ```c
-#define SYSCALL_LAB_ENABLE_FS         1  /* Linux file/fd syscall 前端 */
-#define SYSCALL_LAB_ENABLE_NATIVE_FS  0  /* 原始 fs/io 实现，Stage 7 保留不接 */
+#define KS_ENABLE_FS         1  /* Linux file/fd syscall 前端 */
+#define KS_ENABLE_NATIVE_FS  0  /* 原始 fs/io 实现，Stage 7 保留不接 */
 ```
 
 - `FS=1, NATIVE_FS=0`：默认 host-backed 路径。`syscall.c` 仍使用原始 switch 和
-  Linux syscall 号，file handler 由 `syscall_host_fs.c` 实现，VFS/fd/ext4
+  Linux syscall 号，file handler 由 `ks_host_fs.c` 实现，VFS/fd/ext4
   目录不进入 active library。
 - `NATIVE_FS=1`：保留的原始 avatar-next 实现位置，仍要求 native task、native mm
   和 VFS/ext4 头；当前 standalone Makefile 尚未把它接回。
 - `FS` 不再强制要求 `NATIVE_TASK/MM`；`NATIVE_FS -> FS + NATIVE_TASK + MM` 的
   `#error` 依赖保留。`NET`、`PROC_CREATE`、`EXEC` 的依赖不变。
-- `syscall_host_memory.c` 的 copy wrapper 改为按 `!NATIVE_FS` 提供，这样 host FS
+- `ks_host_memory.c` 的 copy wrapper 改为按 `!NATIVE_FS` 提供，这样 host FS
   开启时仍复用 memory port 的用户拷贝。
 
 ## host file/fd port
 
-[`include/syscall_host.h`](../vendor/avatar-next/include/syscall_host.h) 新增：
+[`include/ks_host.h`](../vendor/avatar-next/include/ks_host.h) 新增：
 
-- `struct syscall_host_stat`：host 中立的 stat 字段（dev/ino/nlink/mode/uid/gid/
+- `struct ks_host_stat`：host 中立的 stat 字段（dev/ino/nlink/mode/uid/gid/
   rdev/size/blksize/blocks/atime/mtime/ctime）。
-- `struct syscall_host_file_ops`：当前实现的基本操作：
+- `struct ks_host_file_ops`：当前实现的基本操作：
   `openat/close/read/write/lseek/fstat/newfstatat/getcwd/chdir/faccessat/
   unlinkat/mkdirat/renameat2/ftruncate/fsync/fdatasync/dup/dup3`。
 - canonical open flags / `*at` flags / seek / access / renameat2 / file type /
-  d_type 常量和 `syscall_lab_set_file_ops()`。
+  d_type 常量和 `ks_set_file_ops()`。
 - op 的 path/buffer 都是**内核地址**；用户 pointer 检查由库先做。ops 隐式作用于
   当前进程（与 task ops 相同），宿主自己维护 per-process fd 表。
 
 库侧实现位于
-[`kernel/linux/syscall_host_fs.c`](../vendor/avatar-next/kernel/linux/syscall_host_fs.c)：
+[`kernel/linux/ks_host_fs.c`](../vendor/avatar-next/kernel/linux/ks_host_fs.c)：
 
 - `openat`/`read`/`write` 分块经过 host op，用户 buffer 仍由库的 copy wrapper
   访问；
@@ -92,10 +92,10 @@ fake host smoke: PASS (78 checks, 0 failures)
 - 宿主 file ops 实现 `openat/close/read/write/lseek/fstat/newfstatat/getcwd/chdir/
   faccessat/mkdirat/ftruncate/fsync/fdatasync/dup/dup3`；
   `unlinkat`/`renameat2` 暂未在 kt-demo 后端实现，库返回 `-ENOSYS`；
-- `user_syscall_dispatch()` 仍只调用 `syscall_handler()`；文件 syscall 的 ABI
+- `user_syscall_dispatch()` 仍只调用 `ks_handler()`；文件 syscall 的 ABI
   和用户 pointer 处理全部在库内；
-- `Makefile` 增加 `syscall-lab/.../syscall_host_fs.c` 和 `host/host_fs.c`；
-  kt-demo 以 `-DSYSCALL_LAB_ENABLE_FS=1` 显式选择 host FS。
+- `Makefile` 增加 `syscall-lab/.../ks_host_fs.c` 和 `host/host_fs.c`；
+  kt-demo 以 `-DKS_ENABLE_FS=1` 显式选择 host FS。
 
 [`user/demo_user.c`](../../user/demo_user.c) 增加文件闭环断言：
 

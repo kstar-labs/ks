@@ -3,25 +3,25 @@
 Stage 1 的目标不是实现 syscall，而是先把与 syscall 库无关的子系统从入口上关掉，
 确认剩下的代码到底还依赖什么。
 
-配置在 [`vendor/avatar-next/kernel/linux/syscall_lab_config.h`](../vendor/avatar-next/kernel/linux/syscall_lab_config.h)：
+配置在 [`vendor/avatar-next/kernel/linux/ks_config.h`](../vendor/avatar-next/kernel/linux/ks_config.h)：
 
 ```c
-#define SYSCALL_LAB_ENABLE_FS 0
-#define SYSCALL_LAB_ENABLE_NET 0
+#define KS_ENABLE_FS 0
+#define KS_ENABLE_NET 0
 ```
 
-- `SYSCALL_LAB_ENABLE_FS`：关闭 `kernel/linux/fs` 和 `kernel/linux/io`，包括 fd、路径、
+- `KS_ENABLE_FS`：关闭 `kernel/linux/fs` 和 `kernel/linux/io`，包括 fd、路径、
   VFS、文件/目录、pipe/tty/pty、poll/select/epoll/eventfd 等入口；
-- `SYSCALL_LAB_ENABLE_NET`：关闭 `kernel/linux/net`，包括 socket、ksocket、netlink、
+- `KS_ENABLE_NET`：关闭 `kernel/linux/net`，包括 socket、ksocket、netlink、
   lwIP 相关入口。
 
 ## 入口怎么关的
 
-`kernel/linux/syscall.c` 中对应 include 和 case 都用 `#if SYSCALL_LAB_ENABLE_*` 包住，
+`kernel/linux/syscall.c` 中对应 include 和 case 都用 `#if KS_ENABLE_*` 包住，
 原始代码全部保留：
 
-- 文件描述符到 eventfd 的大块 case 用 `SYSCALL_LAB_ENABLE_FS` 包住；
-- socket 到 socketpair 的 case 用 `SYSCALL_LAB_ENABLE_NET` 包住；
+- 文件描述符到 eventfd 的大块 case 用 `KS_ENABLE_FS` 包住；
+- socket 到 socketpair 的 case 用 `KS_ENABLE_NET` 包住；
 - chmod/chown、xattr、utimensat、mount/umount2、msync、statfs 等也按 FS 关闭；
 - x86 翻译里的 `msync` 在 FS 关闭时返回 `SYSCALL_STUB_ENOSYS`；
 - 由于对应 case 不编入，当前实现中这些 syscall 会落到 default 分支并返回 `-ENOSYS`。
@@ -44,7 +44,7 @@ make audit
 当前输出摘要：
 
 ```text
-module flags: {'SYSCALL_LAB_ENABLE_FS': 0, 'SYSCALL_LAB_ENABLE_NET': 0}
+module flags: {'KS_ENABLE_FS': 0, 'KS_ENABLE_NET': 0}
 active source files: 29 (disabled by flags: 29)
 resolved include paths: 13
 missing include paths: 37

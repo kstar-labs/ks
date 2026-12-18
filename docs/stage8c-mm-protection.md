@@ -1,7 +1,7 @@
 # Stage 8C：host mprotect / mremap / sbrk
 
 Stage 8A 已提供匿名 `brk`/`mmap`/`munmap`；Stage 8C 把
-`struct syscall_host_memory_ops` 剩余的回调补齐到可使用状态，并补上
+`struct ks_host_memory_ops` 剩余的回调补齐到可使用状态，并补上
 `mprotect`/`mremap` 用户测试。
 
 ## 实现
@@ -24,7 +24,7 @@ Stage 8A 已提供匿名 `brk`/`mmap`/`munmap`；Stage 8C 把
   - 仍无 VMA/COW/文件映射，搬移采用整页复制；
 - `sbrk`：
   - 以 host `brk` 为底座包装；返回旧 break 或失败 `-1`；
-  - 当前 `SYSCALL_LAB_ENABLE_AVATAR_ABI=0`，Linux 用户路径使用 `brk(2)`，
+  - 当前 `KS_ENABLE_AVATAR_ABI=0`，Linux 用户路径使用 `brk(2)`，
     `sbrk` 仅供 host memory port 完整性。
 
 ## 验证

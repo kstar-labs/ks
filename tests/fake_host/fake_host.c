@@ -4,16 +4,16 @@
    Stage 5 fake host and smoke test.
 
    This file is compiled freestanding with the library's host type contract and
-   links against the library's host ops. It drives syscall_handler() with raw
+   links against the library's host ops. It drives ks_handler() with raw
    x86_64 syscall numbers and synthetic trap frames.
 */
-#include "syscall_lab.h"
+#include "ks.h"
 #include "fs/kernel_stat.h"
 #include "linux/syscall_trace.h"
-#include "syscall_lab_string.h"
+#include "ks_string.h"
 
-extern void fake_platform_vprintf(const char *fmt, syscall_lab_va_list ap);
-extern int fake_platform_vformat(char *buf, int size, const char *fmt, syscall_lab_va_list ap);
+extern void fake_platform_vprintf(const char *fmt, ks_va_list ap);
+extern int fake_platform_vformat(char *buf, int size, const char *fmt, ks_va_list ap);
 extern void fake_platform_printf(const char *fmt, ...);
 extern void fake_platform_do_exit(int status);
 extern int fake_platform_capture_exit(void (*fn)(void), int *status);
@@ -35,8 +35,8 @@ static uint64_t g_latency_calls;
 static uint64_t g_log_calls;
 static uint8_t g_console[1024];
 static uint64_t g_console_len;
-static struct syscall_host_termios g_fake_termios;
-static struct syscall_host_winsize g_fake_winsize = {
+static struct ks_host_termios g_fake_termios;
+static struct ks_host_winsize g_fake_winsize = {
     .ws_row = 24U,
     .ws_col = 80U,
     .ws_xpixel = 0U,
@@ -140,7 +140,7 @@ static uint64_t host_free_pages(void) { return 512U; }
 static uint64_t host_page_size(void) { return 4096U; }
 static uint64_t host_sigret_page(void) { return 0U; }
 
-static const struct syscall_host_memory_ops g_memory_ops = {
+static const struct ks_host_memory_ops g_memory_ops = {
     .copy_from_user = host_copy_from_user,
     .copy_to_user = host_copy_to_user,
     .copy_string_from_user = host_copy_string_from_user,
@@ -173,7 +173,7 @@ static void host_syscall_latency(uint64_t duration_ns, uint32_t nr)
 static int host_reboot(void) { return 0; }
 static int host_shutdown(void) { return 0; }
 
-static const struct syscall_host_system_ops g_system_ops = {
+static const struct ks_host_system_ops g_system_ops = {
     .monotonic_ns = host_monotonic_ns,
     .uptime_ms = host_uptime_ms,
     .delay_ms = host_delay_ms,
@@ -230,7 +230,7 @@ static int host_sleep_until_ns(uint64_t deadline_ns)
     return 0;
 }
 
-static const struct syscall_host_task_ops g_task_ops = {
+static const struct ks_host_task_ops g_task_ops = {
     .current_pid = host_current_pid,
     .current_tid = host_current_tid,
     .current_ppid = host_current_ppid,
@@ -251,7 +251,7 @@ static const struct syscall_host_task_ops g_task_ops = {
 /* ── host log/console ops ────────────────────────────────────────── */
 
 static void host_log_vprintf(uint32_t level, uint64_t module, const char *fmt,
-                             syscall_lab_va_list ap)
+                             ks_va_list ap)
 {
     (void)level;
     (void)module;
@@ -261,7 +261,7 @@ static void host_log_vprintf(uint32_t level, uint64_t module, const char *fmt,
 }
 
 static int host_log_vformat(char *buf, int size, const char *fmt,
-                            syscall_lab_va_list ap)
+                            ks_va_list ap)
 {
     return fake_platform_vformat(buf, size, fmt, ap);
 }
@@ -277,7 +277,7 @@ static int host_log_write(const char *buf, uint64_t len)
     return 0;
 }
 
-static const struct syscall_host_log_ops g_log_ops = {
+static const struct ks_host_log_ops g_log_ops = {
     .vprintf = host_log_vprintf,
     .vformat = host_log_vformat,
     .write = host_log_write,
@@ -428,13 +428,13 @@ static struct fake_file *fake_alloc_file(const char *path, bool is_dir,
     file->is_dir = is_dir;
     file->is_symlink = is_symlink;
     if (is_dir)
-        type = SYSCALL_LAB_S_IFDIR;
+        type = KS_S_IFDIR;
     else if (is_symlink)
-        type = SYSCALL_LAB_S_IFLNK;
-    else if ((mode & SYSCALL_LAB_S_IFMT) != 0U)
-        type = mode & SYSCALL_LAB_S_IFMT;
+        type = KS_S_IFLNK;
+    else if ((mode & KS_S_IFMT) != 0U)
+        type = mode & KS_S_IFMT;
     else
-        type = SYSCALL_LAB_S_IFREG;
+        type = KS_S_IFREG;
     if (perms == 0U)
         perms = is_dir ? 0755U : (is_symlink ? 0777U : 0644U);
     file->mode = type | perms;
@@ -496,7 +496,7 @@ static int fake_alloc_fd(void)
     return -1;
 }
 
-static void fake_fill_stat(const struct fake_file *file, struct syscall_host_stat *out)
+static void fake_fill_stat(const struct fake_file *file, struct ks_host_stat *out)
 {
     memset(out, 0, sizeof(*out));
     out->dev = 0x1234U;
@@ -533,7 +533,7 @@ static int64_t fake_openat(int dirfd, const char *path, int flags, int mode)
     file_index = fake_find_file(path);
     if (file_index < 0) {
         struct fake_file *created;
-        if ((flags & SYSCALL_LAB_O_CREAT) == 0)
+        if ((flags & KS_O_CREAT) == 0)
             return -2; /* ENOENT */
         created = fake_alloc_file(path, false, false, (uint32_t)mode);
         if (created == NULL)
@@ -541,13 +541,13 @@ static int64_t fake_openat(int dirfd, const char *path, int flags, int mode)
         file_index = (int)(created - g_files);
     }
     file = &g_files[file_index];
-    if ((flags & SYSCALL_LAB_O_TRUNC) != 0 &&
-        (flags & SYSCALL_LAB_O_ACCMODE) != SYSCALL_LAB_O_RDONLY) {
+    if ((flags & KS_O_TRUNC) != 0 &&
+        (flags & KS_O_ACCMODE) != KS_O_RDONLY) {
         file->size = 0U;
         file->offset = 0;
     }
     file->flags = flags;
-    file->offset = (flags & SYSCALL_LAB_O_APPEND) != 0 ? (int64_t)file->size : 0;
+    file->offset = (flags & KS_O_APPEND) != 0 ? (int64_t)file->size : 0;
     fd = fake_alloc_fd();
     if (fd < 0)
         return -24; /* EMFILE */
@@ -635,7 +635,7 @@ static int64_t fake_read(int fd, void *kbuf, uint64_t len)
             return -22;
         if (eventfd->counter == 0U)
             return -11;
-        if ((eventfd->flags & SYSCALL_LAB_EFD_SEMAPHORE) != 0) {
+        if ((eventfd->flags & KS_EFD_SEMAPHORE) != 0) {
             value = 1U;
             eventfd->counter--;
         } else {
@@ -648,7 +648,7 @@ static int64_t fake_read(int fd, void *kbuf, uint64_t len)
     file = &g_files[g_fds[fd].file_index];
     if (file->is_dir)
         return -21;
-    if ((g_fds[fd].flags & SYSCALL_LAB_O_ACCMODE) == SYSCALL_LAB_O_WRONLY)
+    if ((g_fds[fd].flags & KS_O_ACCMODE) == KS_O_WRONLY)
         return -9;
     if (file->offset < 0 || (uint64_t)file->offset >= file->size)
         return 0;
@@ -708,7 +708,7 @@ static int64_t fake_write(int fd, const void *kbuf, uint64_t len)
     file = &g_files[g_fds[fd].file_index];
     if (file->is_dir)
         return -21;
-    if ((g_fds[fd].flags & SYSCALL_LAB_O_ACCMODE) == SYSCALL_LAB_O_RDONLY)
+    if ((g_fds[fd].flags & KS_O_ACCMODE) == KS_O_RDONLY)
         return -9;
     if (file->offset < 0)
         return -22;
@@ -738,11 +738,11 @@ static int64_t fake_lseek(int fd, int64_t offset, int whence)
         g_fds[fd].kind == FAKE_FD_EPOLL)
         return -29; /* ESPIPE */
     file = &g_files[g_fds[fd].file_index];
-    if (whence == SYSCALL_LAB_SEEK_SET)
+    if (whence == KS_SEEK_SET)
         base = 0;
-    else if (whence == SYSCALL_LAB_SEEK_CUR)
+    else if (whence == KS_SEEK_CUR)
         base = file->offset;
-    else if (whence == SYSCALL_LAB_SEEK_END)
+    else if (whence == KS_SEEK_END)
         base = (int64_t)file->size;
     else
         return -22;
@@ -753,7 +753,7 @@ static int64_t fake_lseek(int fd, int64_t offset, int whence)
     return next;
 }
 
-static int64_t fake_fstat(int fd, struct syscall_host_stat *out)
+static int64_t fake_fstat(int fd, struct ks_host_stat *out)
 {
     if (fd < 0 || fd >= FAKE_FD_COUNT || g_fds[fd].kind == FAKE_FD_FREE)
         return -9;
@@ -762,7 +762,7 @@ static int64_t fake_fstat(int fd, struct syscall_host_stat *out)
         out->dev = 0x1234U;
         out->ino = 1U;
         out->nlink = 1U;
-        out->mode = SYSCALL_LAB_S_IFCHR | 0600U;
+        out->mode = KS_S_IFCHR | 0600U;
         out->uid = FAKE_UID;
         out->gid = FAKE_GID;
         out->blksize = 0;
@@ -773,7 +773,7 @@ static int64_t fake_fstat(int fd, struct syscall_host_stat *out)
         out->dev = 0x1234U;
         out->ino = (uint64_t)(100 + g_fds[fd].pipe_index);
         out->nlink = 1U;
-        out->mode = SYSCALL_LAB_S_IFIFO | 0600U;
+        out->mode = KS_S_IFIFO | 0600U;
         out->uid = FAKE_UID;
         out->gid = FAKE_GID;
         return 0;
@@ -783,7 +783,7 @@ static int64_t fake_fstat(int fd, struct syscall_host_stat *out)
         out->dev = 0x1234U;
         out->ino = (uint64_t)(200 + g_fds[fd].eventfd_index);
         out->nlink = 1U;
-        out->mode = SYSCALL_LAB_S_IFIFO | 0600U;
+        out->mode = KS_S_IFIFO | 0600U;
         out->uid = FAKE_UID;
         out->gid = FAKE_GID;
         return 0;
@@ -793,7 +793,7 @@ static int64_t fake_fstat(int fd, struct syscall_host_stat *out)
         out->dev = 0x1234U;
         out->ino = (uint64_t)(300 + g_fds[fd].epoll_index);
         out->nlink = 1U;
-        out->mode = SYSCALL_LAB_S_IFIFO | 0600U;
+        out->mode = KS_S_IFIFO | 0600U;
         out->uid = FAKE_UID;
         out->gid = FAKE_GID;
         return 0;
@@ -803,7 +803,7 @@ static int64_t fake_fstat(int fd, struct syscall_host_stat *out)
 }
 
 static int64_t fake_newfstatat(int dirfd, const char *path,
-                               struct syscall_host_stat *out, int flags)
+                               struct ks_host_stat *out, int flags)
 {
     int file_index;
 
@@ -846,21 +846,21 @@ static bool fake_dirent_put(uint8_t *buf, uint64_t count, uint64_t *used,
                             uint64_t ino, uint8_t type, const char *name,
                             size_t name_len)
 {
-    uint64_t reclen = SYSCALL_LAB_DIRENT64_RECLEN(name_len);
-    struct syscall_host_dirent64 *de;
+    uint64_t reclen = KS_DIRENT64_RECLEN(name_len);
+    struct ks_host_dirent64 *de;
 
     if (reclen > count || *used > count - reclen)
         return false;
-    de = (struct syscall_host_dirent64 *)(void *)(buf + *used);
+    de = (struct ks_host_dirent64 *)(void *)(buf + *used);
     de->d_ino = ino;
     de->d_off = (int64_t)(*used + reclen);
     de->d_reclen = (uint16_t)reclen;
     de->d_type = type;
     memcpy(de->d_name, name, name_len);
     de->d_name[name_len] = '\0';
-    if (reclen > SYSCALL_LAB_DIRENT64_HEADER_SIZE + name_len + 1U) {
+    if (reclen > KS_DIRENT64_HEADER_SIZE + name_len + 1U) {
         memset(de->d_name + name_len + 1U, 0,
-               (size_t)(reclen - SYSCALL_LAB_DIRENT64_HEADER_SIZE -
+               (size_t)(reclen - KS_DIRENT64_HEADER_SIZE -
                         name_len - 1U));
     }
     *used += reclen;
@@ -892,12 +892,12 @@ static int64_t fake_getdents64(int fd, void *kbuf, uint64_t count)
 
     names[n] = ".";
     inos[n] = dir->ino;
-    types[n] = SYSCALL_LAB_DT_DIR;
+    types[n] = KS_DT_DIR;
     lens[n] = 1U;
     n++;
     names[n] = "..";
     inos[n] = 1U;
-    types[n] = SYSCALL_LAB_DT_DIR;
+    types[n] = KS_DT_DIR;
     lens[n] = 2U;
     n++;
 
@@ -910,8 +910,8 @@ static int64_t fake_getdents64(int fd, void *kbuf, uint64_t count)
             continue;
         names[n] = name;
         inos[n] = g_files[i].ino;
-        types[n] = g_files[i].is_dir ? SYSCALL_LAB_DT_DIR
-                                     : SYSCALL_LAB_DT_REG;
+        types[n] = g_files[i].is_dir ? KS_DT_DIR
+                                     : KS_DT_REG;
         lens[n] = name_len;
         n++;
     }
@@ -922,7 +922,7 @@ static int64_t fake_getdents64(int fd, void *kbuf, uint64_t count)
     if (pos > n)
         pos = n;
     while (pos < n) {
-        uint64_t reclen = SYSCALL_LAB_DIRENT64_RECLEN(lens[pos]);
+        uint64_t reclen = KS_DIRENT64_RECLEN(lens[pos]);
         if (reclen > count || used > count - reclen) {
             if (used == 0U)
                 return -22;
@@ -942,7 +942,7 @@ static int64_t fake_pipe2(int fds[2], int flags)
     int rfd;
     int wfd;
 
-    if ((flags & ~(SYSCALL_LAB_O_CLOEXEC | SYSCALL_LAB_O_NONBLOCK)) != 0)
+    if ((flags & ~(KS_O_CLOEXEC | KS_O_NONBLOCK)) != 0)
         return -22;
     for (int i = 0; i < FAKE_PIPE_COUNT; i++) {
         if (!g_pipes[i].used) {
@@ -959,7 +959,7 @@ static int64_t fake_pipe2(int fds[2], int flags)
     g_fds[rfd].file_index = -1;
     g_fds[rfd].pipe_index = pipe_index;
     g_fds[rfd].pipe_write = false;
-    g_fds[rfd].flags = flags | SYSCALL_LAB_O_RDONLY;
+    g_fds[rfd].flags = flags | KS_O_RDONLY;
     wfd = fake_alloc_fd();
     if (wfd < 0) {
         g_fds[rfd].kind = FAKE_FD_FREE;
@@ -969,7 +969,7 @@ static int64_t fake_pipe2(int fds[2], int flags)
     g_fds[wfd].file_index = -1;
     g_fds[wfd].pipe_index = pipe_index;
     g_fds[wfd].pipe_write = true;
-    g_fds[wfd].flags = flags | SYSCALL_LAB_O_WRONLY;
+    g_fds[wfd].flags = flags | KS_O_WRONLY;
     memset(&g_pipes[pipe_index], 0, sizeof(g_pipes[pipe_index]));
     g_pipes[pipe_index].used = true;
     g_pipes[pipe_index].readers = 1;
@@ -979,7 +979,7 @@ static int64_t fake_pipe2(int fds[2], int flags)
     return 0;
 }
 
-static int64_t fake_poll(struct syscall_host_pollfd *fds, uint32_t nfds,
+static int64_t fake_poll(struct ks_host_pollfd *fds, uint32_t nfds,
                          int timeout_ms)
 {
     int ready = 0;
@@ -993,30 +993,30 @@ static int64_t fake_poll(struct syscall_host_pollfd *fds, uint32_t nfds,
         if (fd < 0)
             revents = 0U;
         else if (fd >= FAKE_FD_COUNT || g_fds[fd].kind == FAKE_FD_FREE)
-            revents = SYSCALL_LAB_POLLNVAL;
+            revents = KS_POLLNVAL;
         else if (g_fds[fd].kind == FAKE_FD_CONSOLE)
-            revents = events & (SYSCALL_LAB_POLLIN | SYSCALL_LAB_POLLOUT);
+            revents = events & (KS_POLLIN | KS_POLLOUT);
         else if (g_fds[fd].kind == FAKE_FD_FILE)
-            revents = events & (SYSCALL_LAB_POLLIN | SYSCALL_LAB_POLLOUT);
+            revents = events & (KS_POLLIN | KS_POLLOUT);
         else if (g_fds[fd].kind == FAKE_FD_PIPE) {
             struct fake_pipe *pipe = &g_pipes[g_fds[fd].pipe_index];
             if (g_fds[fd].pipe_write) {
                 if (pipe->readers <= 0)
-                    revents |= SYSCALL_LAB_POLLERR;
+                    revents |= KS_POLLERR;
                 else if (pipe->count < FAKE_PIPE_CAP)
-                    revents |= events & SYSCALL_LAB_POLLOUT;
+                    revents |= events & KS_POLLOUT;
             } else {
                 if (pipe->count > 0U)
-                    revents |= events & SYSCALL_LAB_POLLIN;
+                    revents |= events & KS_POLLIN;
                 if (pipe->writers <= 0)
-                    revents |= SYSCALL_LAB_POLLHUP | (events & SYSCALL_LAB_POLLIN);
+                    revents |= KS_POLLHUP | (events & KS_POLLIN);
             }
         } else if (g_fds[fd].kind == FAKE_FD_EVENTFD) {
             struct fake_eventfd *eventfd = &g_eventfds[g_fds[fd].eventfd_index];
             if (eventfd->counter > 0U)
-                revents |= events & SYSCALL_LAB_POLLIN;
+                revents |= events & KS_POLLIN;
             if (eventfd->counter < UINT64_MAX - 1U)
-                revents |= events & SYSCALL_LAB_POLLOUT;
+                revents |= events & KS_POLLOUT;
         }
         fds[i].revents = revents;
         if (revents != 0U)
@@ -1051,9 +1051,9 @@ static int64_t fake_dupfd(int oldfd, int minfd, bool cloexec)
         g_epolls[g_fds[oldfd].epoll_index].refs++;
     }
     g_fds[newfd] = g_fds[oldfd];
-    g_fds[newfd].flags &= ~SYSCALL_LAB_O_CLOEXEC;
+    g_fds[newfd].flags &= ~KS_O_CLOEXEC;
     if (cloexec)
-        g_fds[newfd].flags |= SYSCALL_LAB_O_CLOEXEC;
+        g_fds[newfd].flags |= KS_O_CLOEXEC;
     return newfd;
 }
 
@@ -1062,8 +1062,8 @@ static int64_t fake_eventfd2(uint32_t initval, int flags)
     int eventfd_index = -1;
     int fd;
 
-    if ((flags & ~(SYSCALL_LAB_EFD_SEMAPHORE | SYSCALL_LAB_EFD_NONBLOCK |
-                   SYSCALL_LAB_EFD_CLOEXEC)) != 0)
+    if ((flags & ~(KS_EFD_SEMAPHORE | KS_EFD_NONBLOCK |
+                   KS_EFD_CLOEXEC)) != 0)
         return -22;
     for (int i = 0; i < FAKE_EVENTFD_COUNT; i++) {
         if (!g_eventfds[i].used) {
@@ -1080,12 +1080,12 @@ static int64_t fake_eventfd2(uint32_t initval, int flags)
     g_eventfds[eventfd_index].refs = 1U;
     g_eventfds[eventfd_index].counter = initval;
     g_eventfds[eventfd_index].flags =
-        (uint32_t)flags & SYSCALL_LAB_EFD_SEMAPHORE;
+        (uint32_t)flags & KS_EFD_SEMAPHORE;
     g_fds[fd].kind = FAKE_FD_EVENTFD;
     g_fds[fd].file_index = -1;
-    g_fds[fd].flags = SYSCALL_LAB_O_RDWR |
-                      (flags & (SYSCALL_LAB_EFD_NONBLOCK |
-                                SYSCALL_LAB_EFD_CLOEXEC));
+    g_fds[fd].flags = KS_O_RDWR |
+                      (flags & (KS_EFD_NONBLOCK |
+                                KS_EFD_CLOEXEC));
     g_fds[fd].eventfd_index = eventfd_index;
     return fd;
 }
@@ -1095,32 +1095,32 @@ static int64_t fake_fcntl(int fd, int cmd, uint64_t arg)
     if (fd < 0 || fd >= FAKE_FD_COUNT || g_fds[fd].kind == FAKE_FD_FREE)
         return -9;
     switch (cmd) {
-    case SYSCALL_LAB_F_DUPFD:
+    case KS_F_DUPFD:
         return fake_dupfd(fd, (int)arg, false);
-    case SYSCALL_LAB_F_DUPFD_CLOEXEC:
+    case KS_F_DUPFD_CLOEXEC:
         return fake_dupfd(fd, (int)arg, true);
-    case SYSCALL_LAB_F_GETFD:
-        return (g_fds[fd].flags & SYSCALL_LAB_O_CLOEXEC) != 0
-                   ? SYSCALL_LAB_FD_CLOEXEC
+    case KS_F_GETFD:
+        return (g_fds[fd].flags & KS_O_CLOEXEC) != 0
+                   ? KS_FD_CLOEXEC
                    : 0;
-    case SYSCALL_LAB_F_SETFD:
-        if ((arg & SYSCALL_LAB_FD_CLOEXEC) != 0)
-            g_fds[fd].flags |= SYSCALL_LAB_O_CLOEXEC;
+    case KS_F_SETFD:
+        if ((arg & KS_FD_CLOEXEC) != 0)
+            g_fds[fd].flags |= KS_O_CLOEXEC;
         else
-            g_fds[fd].flags &= ~SYSCALL_LAB_O_CLOEXEC;
+            g_fds[fd].flags &= ~KS_O_CLOEXEC;
         return 0;
-    case SYSCALL_LAB_F_GETFL:
+    case KS_F_GETFL:
         return g_fds[fd].flags &
-               (SYSCALL_LAB_O_ACCMODE | SYSCALL_LAB_O_APPEND |
-                SYSCALL_LAB_O_NONBLOCK | SYSCALL_LAB_O_ASYNC |
-                SYSCALL_LAB_O_DIRECT | SYSCALL_LAB_O_NOATIME |
-                SYSCALL_LAB_O_DSYNC | SYSCALL_LAB_O_SYNC |
-                SYSCALL_LAB_O_LARGEFILE);
-    case SYSCALL_LAB_F_SETFL: {
-        int keep = g_fds[fd].flags & ~(SYSCALL_LAB_O_APPEND |
-                                       SYSCALL_LAB_O_NONBLOCK);
-        int add = (int)arg & (SYSCALL_LAB_O_APPEND |
-                              SYSCALL_LAB_O_NONBLOCK);
+               (KS_O_ACCMODE | KS_O_APPEND |
+                KS_O_NONBLOCK | KS_O_ASYNC |
+                KS_O_DIRECT | KS_O_NOATIME |
+                KS_O_DSYNC | KS_O_SYNC |
+                KS_O_LARGEFILE);
+    case KS_F_SETFL: {
+        int keep = g_fds[fd].flags & ~(KS_O_APPEND |
+                                       KS_O_NONBLOCK);
+        int add = (int)arg & (KS_O_APPEND |
+                              KS_O_NONBLOCK);
         g_fds[fd].flags = keep | add;
         return 0;
     }
@@ -1139,24 +1139,24 @@ static int64_t fake_ioctl(int fd, uint32_t request, void *kbuf,
     if (kbuf == NULL)
         return -14;
     switch (request) {
-    case SYSCALL_LAB_TCGETS:
+    case KS_TCGETS:
         if (len < sizeof(g_fake_termios))
             return -22;
         memcpy(kbuf, &g_fake_termios, sizeof(g_fake_termios));
         return 0;
-    case SYSCALL_LAB_TCSETS:
-    case SYSCALL_LAB_TCSETSW:
-    case SYSCALL_LAB_TCSETSF:
+    case KS_TCSETS:
+    case KS_TCSETSW:
+    case KS_TCSETSF:
         if (len < sizeof(g_fake_termios))
             return -22;
         memcpy(&g_fake_termios, kbuf, sizeof(g_fake_termios));
         return 0;
-    case SYSCALL_LAB_TIOCGWINSZ:
+    case KS_TIOCGWINSZ:
         if (len < sizeof(g_fake_winsize))
             return -22;
         memcpy(kbuf, &g_fake_winsize, sizeof(g_fake_winsize));
         return 0;
-    case SYSCALL_LAB_TIOCSWINSZ:
+    case KS_TIOCSWINSZ:
         if (len < sizeof(g_fake_winsize))
             return -22;
         memcpy(&g_fake_winsize, kbuf, sizeof(g_fake_winsize));
@@ -1171,7 +1171,7 @@ static int64_t fake_epoll_create1(int flags)
     int epoll_index = -1;
     int fd;
 
-    if ((flags & ~SYSCALL_LAB_EPOLL_CLOEXEC) != 0)
+    if ((flags & ~KS_EPOLL_CLOEXEC) != 0)
         return -22;
     for (int i = 0; i < FAKE_EPOLL_COUNT; i++) {
         if (!g_epolls[i].used) {
@@ -1215,7 +1215,7 @@ static int64_t fake_epoll_ctl(int epfd, int op, int fd, uint32_t events,
         }
     }
     switch (op) {
-    case SYSCALL_LAB_EPOLL_CTL_ADD:
+    case KS_EPOLL_CTL_ADD:
         if (found >= 0)
             return -17;
         if (ep->item_count >= FAKE_EPOLL_ITEMS)
@@ -1225,12 +1225,12 @@ static int64_t fake_epoll_ctl(int epfd, int op, int fd, uint32_t events,
         ep->items[ep->item_count].data = data;
         ep->item_count++;
         return 0;
-    case SYSCALL_LAB_EPOLL_CTL_DEL:
+    case KS_EPOLL_CTL_DEL:
         if (found < 0)
             return -2;
         ep->items[found] = ep->items[--ep->item_count];
         return 0;
-    case SYSCALL_LAB_EPOLL_CTL_MOD:
+    case KS_EPOLL_CTL_MOD:
         if (found < 0)
             return -2;
         ep->items[found].events = events;
@@ -1242,11 +1242,11 @@ static int64_t fake_epoll_ctl(int epfd, int op, int fd, uint32_t events,
 }
 
 static int64_t fake_epoll_pwait(int epfd,
-                                struct syscall_host_epoll_event *events,
+                                struct ks_host_epoll_event *events,
                                 int maxevents, int timeout_ms)
 {
     struct fake_epoll *ep;
-    struct syscall_host_pollfd pfds[FAKE_EPOLL_ITEMS];
+    struct ks_host_pollfd pfds[FAKE_EPOLL_ITEMS];
     int count = 0;
 
     if (epfd < 0 || epfd >= FAKE_FD_COUNT ||
@@ -1258,10 +1258,10 @@ static int64_t fake_epoll_pwait(int epfd,
     for (int i = 0; i < ep->item_count; i++) {
         uint16_t pevents = 0U;
 
-        if ((ep->items[i].events & SYSCALL_LAB_EPOLLIN) != 0U)
-            pevents |= SYSCALL_LAB_POLLIN;
-        if ((ep->items[i].events & SYSCALL_LAB_EPOLLOUT) != 0U)
-            pevents |= SYSCALL_LAB_POLLOUT;
+        if ((ep->items[i].events & KS_EPOLLIN) != 0U)
+            pevents |= KS_POLLIN;
+        if ((ep->items[i].events & KS_EPOLLOUT) != 0U)
+            pevents |= KS_POLLOUT;
         pfds[i].fd = ep->items[i].fd;
         pfds[i].events = pevents;
         pfds[i].revents = 0U;
@@ -1272,17 +1272,17 @@ static int64_t fake_epoll_pwait(int epfd,
         uint32_t ready = 0U;
         uint32_t matched;
 
-        if ((rev & SYSCALL_LAB_POLLIN) != 0U)
-            ready |= SYSCALL_LAB_EPOLLIN;
-        if ((rev & SYSCALL_LAB_POLLOUT) != 0U)
-            ready |= SYSCALL_LAB_EPOLLOUT;
-        if ((rev & (SYSCALL_LAB_POLLERR | SYSCALL_LAB_POLLNVAL)) != 0U)
-            ready |= SYSCALL_LAB_EPOLLERR;
-        if ((rev & SYSCALL_LAB_POLLHUP) != 0U)
-            ready |= SYSCALL_LAB_EPOLLHUP;
+        if ((rev & KS_POLLIN) != 0U)
+            ready |= KS_EPOLLIN;
+        if ((rev & KS_POLLOUT) != 0U)
+            ready |= KS_EPOLLOUT;
+        if ((rev & (KS_POLLERR | KS_POLLNVAL)) != 0U)
+            ready |= KS_EPOLLERR;
+        if ((rev & KS_POLLHUP) != 0U)
+            ready |= KS_EPOLLHUP;
         matched = (ready & ep->items[i].events) |
-                  (ready & (SYSCALL_LAB_EPOLLERR |
-                            SYSCALL_LAB_EPOLLHUP));
+                  (ready & (KS_EPOLLERR |
+                            KS_EPOLLHUP));
         if (matched == 0U)
             continue;
         events[count].events = matched;
@@ -1334,7 +1334,7 @@ static int64_t fake_chmodat(int dirfd, const char *path, int mode, int flags)
     file_index = fake_find_file(path);
     if (file_index < 0)
         return -2;
-    g_files[file_index].mode = (g_files[file_index].mode & SYSCALL_LAB_S_IFMT) |
+    g_files[file_index].mode = (g_files[file_index].mode & KS_S_IFMT) |
                                ((uint32_t)mode & 07777U);
     g_files[file_index].ctime_sec = 4000;
     return 0;
@@ -1346,7 +1346,7 @@ static int64_t fake_fchmod(int fd, int mode)
 
     if (file == NULL)
         return -9;
-    file->mode = (file->mode & SYSCALL_LAB_S_IFMT) |
+    file->mode = (file->mode & KS_S_IFMT) |
                  ((uint32_t)mode & 07777U);
     file->ctime_sec = 4000;
     return 0;
@@ -1385,7 +1385,7 @@ static int64_t fake_fchown(int fd, uint32_t uid, uint32_t gid)
 }
 
 static int64_t fake_utimensat(int dirfd, const char *path,
-                              const struct syscall_host_timespec *times,
+                              const struct ks_host_timespec *times,
                               int flags)
 {
     int file_index;
@@ -1409,7 +1409,7 @@ static int64_t fake_utimensat(int dirfd, const char *path,
     return 0;
 }
 
-static int64_t fake_statfs(const char *path, struct syscall_host_statfs *out)
+static int64_t fake_statfs(const char *path, struct ks_host_statfs *out)
 {
     (void)path;
     memset(out, 0, sizeof(*out));
@@ -1425,7 +1425,7 @@ static int64_t fake_statfs(const char *path, struct syscall_host_statfs *out)
     return 0;
 }
 
-static int64_t fake_fstatfs(int fd, struct syscall_host_statfs *out)
+static int64_t fake_fstatfs(int fd, struct ks_host_statfs *out)
 {
     if (fd < 0 || fd >= FAKE_FD_COUNT || g_fds[fd].kind == FAKE_FD_FREE)
         return -9;
@@ -1481,7 +1481,7 @@ static int64_t fake_symlinkat(const char *target, int newdirfd,
     return 0;
 }
 
-static const struct syscall_host_file_ops g_file_ops = {
+static const struct ks_host_file_ops g_file_ops = {
     .openat = fake_openat,
     .close = fake_close,
     .read = fake_read,
@@ -1530,7 +1530,7 @@ static uint64_t invoke_syscall(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a
     frame.ss = 0x23U;
     frame.rflags = 0x202U;
 
-    syscall_handler(&frame);
+    ks_handler(&frame);
     return frame.rax;
 }
 
@@ -1710,7 +1710,7 @@ static void test_filesystem(void)
     char *rbuf = (char *)(g_umem + 0x760U);
     struct kernel_stat *st = (struct kernel_stat *)(void *)(g_umem + 0x780U);
     struct kernel_stat *st2 = (struct kernel_stat *)(void *)(g_umem + 0x820U);
-    int flags = SYSCALL_LAB_O_CREAT | SYSCALL_LAB_O_RDWR | SYSCALL_LAB_O_TRUNC;
+    int flags = KS_O_CREAT | KS_O_RDWR | KS_O_TRUNC;
     const uint64_t bad = bad_user_addr();
     int64_t fd;
 
@@ -1718,7 +1718,7 @@ static void test_filesystem(void)
     memcpy((char *)missing, "/does/not/exist", 16U);
     memcpy(data, "abc", 3U);
 
-    fd = (int64_t)invoke_syscall(257, (uint64_t)(int64_t)SYSCALL_LAB_AT_FDCWD,
+    fd = (int64_t)invoke_syscall(257, (uint64_t)(int64_t)KS_AT_FDCWD,
                                  (uint64_t)(uintptr_t)path, (uint64_t)flags,
                                  0644U, 0, 0);
     CHECK(fd >= 3);
@@ -1726,7 +1726,7 @@ static void test_filesystem(void)
     CHECK((int64_t)invoke_syscall(1, (uint64_t)fd, (uint64_t)(uintptr_t)data,
                                   3U, 0, 0, 0) == 3);
     CHECK((int64_t)invoke_syscall(8, (uint64_t)fd, 0U,
-                                  SYSCALL_LAB_SEEK_SET, 0, 0, 0) == 0);
+                                  KS_SEEK_SET, 0, 0, 0) == 0);
     memset(rbuf, 0, 8U);
     CHECK((int64_t)invoke_syscall(0, (uint64_t)fd, (uint64_t)(uintptr_t)rbuf,
                                   8U, 0, 0, 0) == 3);
@@ -1736,26 +1736,26 @@ static void test_filesystem(void)
     CHECK((int64_t)invoke_syscall(5, (uint64_t)fd, (uint64_t)(uintptr_t)st,
                                   0, 0, 0, 0) == 0);
     CHECK(st->st_size == 3);
-    CHECK((st->st_mode & SYSCALL_LAB_S_IFMT) == SYSCALL_LAB_S_IFREG);
+    CHECK((st->st_mode & KS_S_IFMT) == KS_S_IFREG);
 
     memset(st2, 0, sizeof(*st2));
     CHECK((int64_t)invoke_syscall(262,
-                                  (uint64_t)(int64_t)SYSCALL_LAB_AT_FDCWD,
+                                  (uint64_t)(int64_t)KS_AT_FDCWD,
                                   (uint64_t)(uintptr_t)path,
                                   (uint64_t)(uintptr_t)st2, 0, 0, 0) == 0);
     CHECK(st2->st_size == 3);
-    CHECK((st2->st_mode & SYSCALL_LAB_S_IFMT) == SYSCALL_LAB_S_IFREG);
+    CHECK((st2->st_mode & KS_S_IFMT) == KS_S_IFREG);
 
     memset(st, 0, sizeof(*st));
     CHECK((int64_t)invoke_syscall(5, 1U, (uint64_t)(uintptr_t)st,
                                   0, 0, 0, 0) == 0);
-    CHECK((st->st_mode & SYSCALL_LAB_S_IFMT) == SYSCALL_LAB_S_IFCHR);
+    CHECK((st->st_mode & KS_S_IFMT) == KS_S_IFCHR);
 
-    CHECK((int64_t)invoke_syscall(257, (uint64_t)(int64_t)SYSCALL_LAB_AT_FDCWD,
+    CHECK((int64_t)invoke_syscall(257, (uint64_t)(int64_t)KS_AT_FDCWD,
                                   bad, (uint64_t)flags, 0644U, 0, 0) == -EFAULT);
-    CHECK((int64_t)invoke_syscall(257, (uint64_t)(int64_t)SYSCALL_LAB_AT_FDCWD,
+    CHECK((int64_t)invoke_syscall(257, (uint64_t)(int64_t)KS_AT_FDCWD,
                                   (uint64_t)(uintptr_t)missing,
-                                  (uint64_t)SYSCALL_LAB_O_RDWR,
+                                  (uint64_t)KS_O_RDWR,
                                   0644U, 0, 0) == -ENOENT);
 
     CHECK((int64_t)invoke_syscall(3, (uint64_t)fd, 0, 0, 0, 0, 0) == 0);
@@ -1770,9 +1770,9 @@ static bool fake_buffer_has_dirent(const void *buf, int64_t len,
 {
     int64_t off = 0;
 
-    while (off + (int64_t)SYSCALL_LAB_DIRENT64_HEADER_SIZE <= len) {
-        const struct syscall_host_dirent64 *de =
-            (const struct syscall_host_dirent64 *)((const uint8_t *)buf + off);
+    while (off + (int64_t)KS_DIRENT64_HEADER_SIZE <= len) {
+        const struct ks_host_dirent64 *de =
+            (const struct ks_host_dirent64 *)((const uint8_t *)buf + off);
 
         if (de->d_reclen == 0U ||
             off + (int64_t)de->d_reclen > len)
@@ -1801,7 +1801,7 @@ static void test_file_metadata(void)
         (struct kernel_statfs *)(void *)(g_umem + 0xCC0U);
     struct kernel_timespec *times =
         (struct kernel_timespec *)(void *)(g_umem + 0xD40U);
-    const uint64_t cwd = (uint64_t)(int64_t)SYSCALL_LAB_AT_FDCWD;
+    const uint64_t cwd = (uint64_t)(int64_t)KS_AT_FDCWD;
     const uint64_t bad = bad_user_addr();
     int64_t fd;
 
@@ -1815,15 +1815,15 @@ static void test_file_metadata(void)
     memcpy((char *)sym2, "/tmp/meta.sym2", 15U);
 
     fd = (int64_t)invoke_syscall(257, cwd, (uint64_t)(uintptr_t)meta,
-                                 SYSCALL_LAB_O_CREAT | SYSCALL_LAB_O_RDWR |
-                                     SYSCALL_LAB_O_TRUNC,
+                                 KS_O_CREAT | KS_O_RDWR |
+                                     KS_O_TRUNC,
                                  0644U, 0, 0);
     CHECK(fd >= 3);
 
     memset(st, 0, sizeof(*st));
     CHECK((int64_t)invoke_syscall(5, (uint64_t)fd,
                                   (uint64_t)(uintptr_t)st, 0, 0, 0, 0) == 0);
-    CHECK((st->st_mode & SYSCALL_LAB_S_IFMT) == SYSCALL_LAB_S_IFREG);
+    CHECK((st->st_mode & KS_S_IFMT) == KS_S_IFREG);
     CHECK((st->st_mode & 07777U) == 0644U);
 
     CHECK((int64_t)invoke_syscall(91, (uint64_t)fd, 0600U,
@@ -1873,16 +1873,16 @@ static void test_file_metadata(void)
     CHECK(st->st_mtime_nsec == 222U);
 
     CHECK((int64_t)invoke_syscall(133, (uint64_t)(uintptr_t)node,
-                                  SYSCALL_LAB_S_IFREG | 0640U, 0U,
+                                  KS_S_IFREG | 0640U, 0U,
                                   0, 0, 0) == 0); /* mknod */
     CHECK((int64_t)invoke_syscall(259, cwd, (uint64_t)(uintptr_t)node2,
-                                  SYSCALL_LAB_S_IFREG | 0600U, 0U,
+                                  KS_S_IFREG | 0600U, 0U,
                                   0, 0) == 0); /* mknodat */
     memset(st2, 0, sizeof(*st2));
     CHECK((int64_t)invoke_syscall(262, cwd, (uint64_t)(uintptr_t)node,
                                   (uint64_t)(uintptr_t)st2, 0,
                                   0, 0) == 0);
-    CHECK((st2->st_mode & SYSCALL_LAB_S_IFMT) == SYSCALL_LAB_S_IFREG);
+    CHECK((st2->st_mode & KS_S_IFMT) == KS_S_IFREG);
     CHECK((st2->st_mode & 07777U) == 0640U);
     memset(st2, 0, sizeof(*st2));
     CHECK((int64_t)invoke_syscall(262, cwd, (uint64_t)(uintptr_t)node2,
@@ -1896,9 +1896,9 @@ static void test_file_metadata(void)
     memset(st2, 0, sizeof(*st2));
     CHECK((int64_t)invoke_syscall(262, cwd, (uint64_t)(uintptr_t)sym,
                                   (uint64_t)(uintptr_t)st2,
-                                  SYSCALL_LAB_AT_SYMLINK_NOFOLLOW,
+                                  KS_AT_SYMLINK_NOFOLLOW,
                                   0, 0) == 0); /* lstat */
-    CHECK((st2->st_mode & SYSCALL_LAB_S_IFMT) == SYSCALL_LAB_S_IFLNK);
+    CHECK((st2->st_mode & KS_S_IFMT) == KS_S_IFLNK);
     memset(readbuf, 0, 16U);
     CHECK((int64_t)invoke_syscall(89, (uint64_t)(uintptr_t)sym,
                                   (uint64_t)(uintptr_t)readbuf, 16U,
@@ -1967,8 +1967,8 @@ static void test_file_metadata(void)
 static void test_pipe_poll_iovec(void)
 {
     int *pipefds = (int *)(void *)(g_umem + 0x300U);
-    struct syscall_host_pollfd *pfds =
-        (struct syscall_host_pollfd *)(void *)(g_umem + 0x320U);
+    struct ks_host_pollfd *pfds =
+        (struct ks_host_pollfd *)(void *)(g_umem + 0x320U);
     struct kernel_iovec *iov =
         (struct kernel_iovec *)(void *)(g_umem + 0x340U);
     char *buf_a = (char *)(g_umem + 0x380U);
@@ -1985,38 +1985,38 @@ static void test_pipe_poll_iovec(void)
                                   0, 0, 0, 0) == 0);
     CHECK(pipefds[0] >= 3 && pipefds[1] >= 3 && pipefds[0] != pipefds[1]);
     CHECK((int64_t)invoke_syscall(72, (uint64_t)pipefds[1],
-                                  SYSCALL_LAB_F_GETFD, 0U, 0, 0, 0) == 0);
+                                  KS_F_GETFD, 0U, 0, 0, 0) == 0);
     CHECK((int64_t)invoke_syscall(72, (uint64_t)pipefds[1],
-                                  SYSCALL_LAB_F_SETFD,
-                                  SYSCALL_LAB_FD_CLOEXEC, 0, 0, 0) == 0);
+                                  KS_F_SETFD,
+                                  KS_FD_CLOEXEC, 0, 0, 0) == 0);
     CHECK((int64_t)invoke_syscall(72, (uint64_t)pipefds[1],
-                                  SYSCALL_LAB_F_GETFD, 0U, 0, 0, 0) ==
-          SYSCALL_LAB_FD_CLOEXEC);
+                                  KS_F_GETFD, 0U, 0, 0, 0) ==
+          KS_FD_CLOEXEC);
     CHECK((int64_t)invoke_syscall(72, (uint64_t)pipefds[1],
-                                  SYSCALL_LAB_F_SETFD, 0U, 0, 0, 0) == 0);
+                                  KS_F_SETFD, 0U, 0, 0, 0) == 0);
     CHECK((int64_t)invoke_syscall(72, (uint64_t)pipefds[1],
-                                  SYSCALL_LAB_F_GETFL, 0U, 0, 0, 0) >= 0);
+                                  KS_F_GETFL, 0U, 0, 0, 0) >= 0);
     CHECK((((int64_t)invoke_syscall(72, (uint64_t)pipefds[1],
-                                    SYSCALL_LAB_F_GETFL, 0U, 0, 0, 0)) &
-           SYSCALL_LAB_O_ACCMODE) == SYSCALL_LAB_O_WRONLY);
+                                    KS_F_GETFL, 0U, 0, 0, 0)) &
+           KS_O_ACCMODE) == KS_O_WRONLY);
     {
         int64_t dupfd;
 
         CHECK((int64_t)invoke_syscall(72, (uint64_t)pipefds[1],
-                                      SYSCALL_LAB_F_SETFL,
-                                      SYSCALL_LAB_O_NONBLOCK, 0, 0, 0) == 0);
+                                      KS_F_SETFL,
+                                      KS_O_NONBLOCK, 0, 0, 0) == 0);
         CHECK((((int64_t)invoke_syscall(72, (uint64_t)pipefds[1],
-                                        SYSCALL_LAB_F_GETFL, 0U, 0, 0, 0)) &
-               SYSCALL_LAB_O_NONBLOCK) != 0);
+                                        KS_F_GETFL, 0U, 0, 0, 0)) &
+               KS_O_NONBLOCK) != 0);
         CHECK((int64_t)invoke_syscall(72, (uint64_t)pipefds[1],
-                                      SYSCALL_LAB_F_SETFL, 0U, 0, 0, 0) == 0);
+                                      KS_F_SETFL, 0U, 0, 0, 0) == 0);
         dupfd = (int64_t)invoke_syscall(72, (uint64_t)pipefds[1],
-                                        SYSCALL_LAB_F_DUPFD_CLOEXEC, 5U,
+                                        KS_F_DUPFD_CLOEXEC, 5U,
                                         0, 0, 0);
         CHECK(dupfd >= 5);
         CHECK((int64_t)invoke_syscall(72, (uint64_t)dupfd,
-                                      SYSCALL_LAB_F_GETFD, 0U, 0, 0, 0) ==
-              SYSCALL_LAB_FD_CLOEXEC);
+                                      KS_F_GETFD, 0U, 0, 0, 0) ==
+              KS_FD_CLOEXEC);
         CHECK((int64_t)invoke_syscall(3, (uint64_t)dupfd, 0, 0, 0, 0, 0) == 0);
     }
 
@@ -2040,11 +2040,11 @@ static void test_pipe_poll_iovec(void)
            (uint8_t)(1U << (pipefds[0] & 7))) != 0U);
 
     pfds[0].fd = pipefds[0];
-    pfds[0].events = SYSCALL_LAB_POLLIN;
+    pfds[0].events = KS_POLLIN;
     pfds[0].revents = 0U;
     CHECK((int64_t)invoke_syscall(7, (uint64_t)(uintptr_t)pfds, 1U, 0U,
                                   0, 0, 0) == 1);
-    CHECK((pfds[0].revents & SYSCALL_LAB_POLLIN) != 0U);
+    CHECK((pfds[0].revents & KS_POLLIN) != 0U);
 
     memset(buf_a, 0, 2U);
     memset(buf_b, 0, 2U);
@@ -2072,11 +2072,11 @@ static void test_pipe_poll_iovec(void)
     CHECK((int64_t)invoke_syscall(3, (uint64_t)pipefds[1], 0, 0, 0, 0, 0) == 0);
 
     memcpy(path, "/tmp/iovec", 11U);
-    fd = (int)invoke_syscall(257, (uint64_t)(int64_t)SYSCALL_LAB_AT_FDCWD,
+    fd = (int)invoke_syscall(257, (uint64_t)(int64_t)KS_AT_FDCWD,
                              (uint64_t)(uintptr_t)path,
-                             (uint64_t)(SYSCALL_LAB_O_CREAT |
-                                        SYSCALL_LAB_O_RDWR |
-                                        SYSCALL_LAB_O_TRUNC),
+                             (uint64_t)(KS_O_CREAT |
+                                        KS_O_RDWR |
+                                        KS_O_TRUNC),
                              0644U, 0, 0);
     CHECK(fd >= 3);
     memcpy(data_a, "abcdef", 6U);
@@ -2093,14 +2093,14 @@ static void test_pipe_poll_iovec(void)
                                   0, 0) == 3);
     CHECK(bytes_equal(readbuf, "bXY", 3U));
     CHECK((int64_t)invoke_syscall(8, (uint64_t)fd, 0U,
-                                  SYSCALL_LAB_SEEK_CUR, 0, 0, 0) == 6);
+                                  KS_SEEK_CUR, 0, 0, 0) == 6);
     CHECK((int64_t)invoke_syscall(3, (uint64_t)fd, 0, 0, 0, 0, 0) == 0);
 
     memcpy(path, "/tmp", 5U);
-    fd = (int)invoke_syscall(257, (uint64_t)(int64_t)SYSCALL_LAB_AT_FDCWD,
+    fd = (int)invoke_syscall(257, (uint64_t)(int64_t)KS_AT_FDCWD,
                              (uint64_t)(uintptr_t)path,
-                             (uint64_t)(SYSCALL_LAB_O_RDONLY |
-                                        SYSCALL_LAB_O_DIRECTORY),
+                             (uint64_t)(KS_O_RDONLY |
+                                        KS_O_DIRECTORY),
                              0U, 0, 0);
     CHECK(fd >= 3);
     {
@@ -2121,8 +2121,8 @@ static void test_eventfd(void)
 {
     uint64_t *value = (uint64_t *)(void *)(g_umem + 0x600U);
     uint64_t *readback = (uint64_t *)(void *)(g_umem + 0x608U);
-    struct syscall_host_pollfd *pfds =
-        (struct syscall_host_pollfd *)(void *)(g_umem + 0x620U);
+    struct ks_host_pollfd *pfds =
+        (struct ks_host_pollfd *)(void *)(g_umem + 0x620U);
     int fd;
     int64_t rc;
 
@@ -2133,18 +2133,18 @@ static void test_eventfd(void)
                                   (uint64_t)(uintptr_t)value, 8U,
                                   0, 0, 0) == 8);
     pfds[0].fd = fd;
-    pfds[0].events = SYSCALL_LAB_POLLIN;
+    pfds[0].events = KS_POLLIN;
     pfds[0].revents = 0U;
     CHECK((int64_t)invoke_syscall(7, (uint64_t)(uintptr_t)pfds, 1U, 0U,
                                   0, 0, 0) == 1);
-    CHECK((pfds[0].revents & SYSCALL_LAB_POLLIN) != 0U);
+    CHECK((pfds[0].revents & KS_POLLIN) != 0U);
     CHECK((int64_t)invoke_syscall(0, (uint64_t)fd,
                                   (uint64_t)(uintptr_t)readback, 8U,
                                   0, 0, 0) == 8);
     CHECK(*readback == 5U);
     CHECK((int64_t)invoke_syscall(3, (uint64_t)fd, 0, 0, 0, 0, 0) == 0);
 
-    fd = (int)invoke_syscall(290, 3U, SYSCALL_LAB_EFD_SEMAPHORE,
+    fd = (int)invoke_syscall(290, 3U, KS_EFD_SEMAPHORE,
                              0, 0, 0, 0);
     CHECK(fd >= 3);
     *readback = 0U;
@@ -2164,7 +2164,7 @@ static void test_eventfd(void)
     CHECK(*readback == 1U);
     CHECK((int64_t)invoke_syscall(3, (uint64_t)fd, 0, 0, 0, 0, 0) == 0);
 
-    fd = (int)invoke_syscall(290, 0U, SYSCALL_LAB_EFD_NONBLOCK,
+    fd = (int)invoke_syscall(290, 0U, KS_EFD_NONBLOCK,
                              0, 0, 0, 0);
     CHECK(fd >= 3);
     rc = (int64_t)invoke_syscall(0, (uint64_t)fd,
@@ -2195,14 +2195,14 @@ static void test_epoll(void)
     epfd = (int)invoke_syscall(291, 0U, 0, 0, 0, 0, 0);
     CHECK(epfd >= 3);
 
-    ctl->events = SYSCALL_LAB_EPOLLIN;
+    ctl->events = KS_EPOLLIN;
     ctl->data = 123U;
     CHECK((int64_t)invoke_syscall(233, (uint64_t)epfd,
-                                  SYSCALL_LAB_EPOLL_CTL_ADD,
+                                  KS_EPOLL_CTL_ADD,
                                   (uint64_t)efd, (uint64_t)(uintptr_t)ctl,
                                   0, 0) == 0);
     CHECK((int64_t)invoke_syscall(233, (uint64_t)epfd,
-                                  SYSCALL_LAB_EPOLL_CTL_ADD,
+                                  KS_EPOLL_CTL_ADD,
                                   (uint64_t)efd, (uint64_t)(uintptr_t)ctl,
                                   0, 0) == -17);
 
@@ -2220,13 +2220,13 @@ static void test_epoll(void)
                                  (uint64_t)(uintptr_t)events, 2U, 0U,
                                  0, 0);
     CHECK(rc == 1);
-    CHECK(events[0].events == SYSCALL_LAB_EPOLLIN);
+    CHECK(events[0].events == KS_EPOLLIN);
     CHECK(events[0].data == 123U);
 
-    ctl->events = SYSCALL_LAB_EPOLLOUT;
+    ctl->events = KS_EPOLLOUT;
     ctl->data = 456U;
     CHECK((int64_t)invoke_syscall(233, (uint64_t)epfd,
-                                  SYSCALL_LAB_EPOLL_CTL_MOD,
+                                  KS_EPOLL_CTL_MOD,
                                   (uint64_t)efd, (uint64_t)(uintptr_t)ctl,
                                   0, 0) == 0);
     memset(events, 0, 24U);
@@ -2234,11 +2234,11 @@ static void test_epoll(void)
                                  (uint64_t)(uintptr_t)events, 2U, 0U,
                                  0, 0);
     CHECK(rc == 1);
-    CHECK(events[0].events == SYSCALL_LAB_EPOLLOUT);
+    CHECK(events[0].events == KS_EPOLLOUT);
     CHECK(events[0].data == 456U);
 
     CHECK((int64_t)invoke_syscall(233, (uint64_t)epfd,
-                                  SYSCALL_LAB_EPOLL_CTL_DEL,
+                                  KS_EPOLL_CTL_DEL,
                                   (uint64_t)efd, 0U, 0, 0) == 0);
     memset(events, 0, 24U);
     CHECK((int64_t)invoke_syscall(232, (uint64_t)epfd,
@@ -2251,27 +2251,27 @@ static void test_epoll(void)
 
 static void test_ioctl(void)
 {
-    struct syscall_host_termios *t =
-        (struct syscall_host_termios *)(void *)(g_umem + 0x680U);
-    struct syscall_host_winsize *ws =
-        (struct syscall_host_winsize *)(void *)(g_umem + 0x6b0U);
+    struct ks_host_termios *t =
+        (struct ks_host_termios *)(void *)(g_umem + 0x680U);
+    struct ks_host_winsize *ws =
+        (struct ks_host_winsize *)(void *)(g_umem + 0x6b0U);
     int *on = (int *)(void *)(g_umem + 0x6c0U);
     int *pipefds = (int *)(void *)(g_umem + 0x6c8U);
     char *readbuf = (char *)(g_umem + 0x6d0U);
 
     memset(t, 0, sizeof(*t));
-    CHECK((int64_t)invoke_syscall(16, 1U, SYSCALL_LAB_TCGETS,
+    CHECK((int64_t)invoke_syscall(16, 1U, KS_TCGETS,
                                   (uint64_t)(uintptr_t)t, 0, 0, 0) == 0);
     t->c_lflag = 0x12345678U;
-    CHECK((int64_t)invoke_syscall(16, 1U, SYSCALL_LAB_TCSETS,
+    CHECK((int64_t)invoke_syscall(16, 1U, KS_TCSETS,
                                   (uint64_t)(uintptr_t)t, 0, 0, 0) == 0);
     memset(t, 0, sizeof(*t));
-    CHECK((int64_t)invoke_syscall(16, 1U, SYSCALL_LAB_TCGETS,
+    CHECK((int64_t)invoke_syscall(16, 1U, KS_TCGETS,
                                   (uint64_t)(uintptr_t)t, 0, 0, 0) == 0);
     CHECK(t->c_lflag == 0x12345678U);
 
     memset(ws, 0, sizeof(*ws));
-    CHECK((int64_t)invoke_syscall(16, 1U, SYSCALL_LAB_TIOCGWINSZ,
+    CHECK((int64_t)invoke_syscall(16, 1U, KS_TIOCGWINSZ,
                                   (uint64_t)(uintptr_t)ws, 0, 0, 0) == 0);
     CHECK(ws->ws_row == 24U);
     CHECK(ws->ws_col == 80U);
@@ -2282,14 +2282,14 @@ static void test_ioctl(void)
     CHECK((int64_t)invoke_syscall(293, (uint64_t)(uintptr_t)pipefds, 0U,
                                   0, 0, 0, 0) == 0);
     CHECK((int64_t)invoke_syscall(16, (uint64_t)pipefds[0],
-                                  SYSCALL_LAB_TCGETS,
+                                  KS_TCGETS,
                                   (uint64_t)(uintptr_t)t, 0, 0, 0) == -25);
     *on = 1;
     CHECK((int64_t)invoke_syscall(16, (uint64_t)pipefds[0], FIONBIO,
                                   (uint64_t)(uintptr_t)on, 0, 0, 0) == 0);
     CHECK((((int64_t)invoke_syscall(72, (uint64_t)pipefds[0],
-                                    SYSCALL_LAB_F_GETFL, 0U, 0, 0, 0)) &
-           SYSCALL_LAB_O_NONBLOCK) != 0);
+                                    KS_F_GETFL, 0U, 0, 0, 0)) &
+           KS_O_NONBLOCK) != 0);
     CHECK((int64_t)invoke_syscall(0, (uint64_t)pipefds[0],
                                   (uint64_t)(uintptr_t)readbuf, 1U,
                                   0, 0, 0) == -11);
@@ -2389,11 +2389,11 @@ static int run_smoke(void)
 
 int fake_host_smoke(void)
 {
-    syscall_lab_set_memory_ops(&g_memory_ops);
-    syscall_lab_set_system_ops(&g_system_ops);
-    syscall_lab_set_task_ops(&g_task_ops);
-    syscall_lab_set_log_ops(&g_log_ops);
-    syscall_lab_set_file_ops(&g_file_ops);
+    ks_set_memory_ops(&g_memory_ops);
+    ks_set_system_ops(&g_system_ops);
+    ks_set_task_ops(&g_task_ops);
+    ks_set_log_ops(&g_log_ops);
+    ks_set_file_ops(&g_file_ops);
     fake_fs_init();
     return run_smoke();
 }

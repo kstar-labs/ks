@@ -13,7 +13,7 @@ signal state 的 kt 任务。线程使用调用者提供的新用户栈，从 cl
 int (*clone_current)(uint64_t flags, uint64_t child_stack, void *frame);
 ```
 
-`syscall_lab_clone_current()` 同步更新；库的 `host_clone_handler()` 把
+`ks_clone_current()` 同步更新；库的 `host_clone_handler()` 把
 `regs[1]`（clone 的 stack 参数）传给宿主。
 
 ## kt-demo 宿主

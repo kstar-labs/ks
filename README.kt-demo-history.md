@@ -64,37 +64,37 @@
 - 拷贝范围：
   - `kernel/linux/**`：syscall 主分发、trace、Linux process/信号/fs/io/mm/net/exec 支持；
   - `include/linux/**`：Linux personality 的本地头；
-  - `include/syscall_abi.h` 与三个架构的 `syscall_abi.h`；
+  - `include/ks_abi.h` 与三个架构的 `ks_abi.h`；
   - `boot/x86_64/syscall_wrapper.S`；
   - `docs/SYSCALL_IMPLEMENTATION.md` 和 x86 syscall 栈 bugfix 记录。
 - 库化新增：
-  - [`vendor/avatar-next/include/syscall_host.h`](vendor/avatar-next/include/syscall_host.h)：
+  - [`vendor/avatar-next/include/ks_host.h`](vendor/avatar-next/include/ks_host.h)：
     host memory/system/task/log/file ops 公共接口；
-  - [`vendor/avatar-next/kernel/linux/syscall_host_memory.c`](vendor/avatar-next/kernel/linux/syscall_host_memory.c)：
+  - [`vendor/avatar-next/kernel/linux/ks_host_memory.c`](vendor/avatar-next/kernel/linux/ks_host_memory.c)：
     host-backed 用户 copy / brk / mmap wrapper；
-  - [`vendor/avatar-next/kernel/linux/syscall_host_system.c`](vendor/avatar-next/kernel/linux/syscall_host_system.c)：
+  - [`vendor/avatar-next/kernel/linux/ks_host_system.c`](vendor/avatar-next/kernel/linux/ks_host_system.c)：
     host-backed 时间 / CPU / 平台 / RT wrapper；
-  - [`vendor/avatar-next/kernel/linux/syscall_host_task.c`](vendor/avatar-next/kernel/linux/syscall_host_task.c)：
+  - [`vendor/avatar-next/kernel/linux/ks_host_task.c`](vendor/avatar-next/kernel/linux/ks_host_task.c)：
     host-backed 当前 task 身份 / TLS / exit / yield wrapper；
-  - [`vendor/avatar-next/kernel/linux/syscall_host_core.c`](vendor/avatar-next/kernel/linux/syscall_host_core.c)：
+  - [`vendor/avatar-next/kernel/linux/ks_host_core.c`](vendor/avatar-next/kernel/linux/ks_host_core.c)：
     native core 关闭时的最小 host-backed handler；
-  - [`vendor/avatar-next/kernel/linux/syscall_host_log.c`](vendor/avatar-next/kernel/linux/syscall_host_log.c)：
+  - [`vendor/avatar-next/kernel/linux/ks_host_log.c`](vendor/avatar-next/kernel/linux/ks_host_log.c)：
     host 日志/控制台 port；
-  - [`vendor/avatar-next/kernel/linux/syscall_host_fs.c`](vendor/avatar-next/kernel/linux/syscall_host_fs.c)：
+  - [`vendor/avatar-next/kernel/linux/ks_host_fs.c`](vendor/avatar-next/kernel/linux/ks_host_fs.c)：
     host-backed file/fd syscall 前端（Stage 7A）；
-  - [`vendor/avatar-next/kernel/linux/syscall_host_fs.h`](vendor/avatar-next/kernel/linux/syscall_host_fs.h)：
+  - [`vendor/avatar-next/kernel/linux/ks_host_fs.h`](vendor/avatar-next/kernel/linux/ks_host_fs.h)：
     内部 host FS helper 声明；
   - [`vendor/avatar-next/include/fs/kernel_stat.h`](vendor/avatar-next/include/fs/kernel_stat.h)：
     从 avatar-next 拷入的 Linux ABI stat/dirent layout；
-  - [`vendor/avatar-next/include/syscall_lab_log.h`](vendor/avatar-next/include/syscall_lab_log.h)：
+  - [`vendor/avatar-next/include/ks_log.h`](vendor/avatar-next/include/ks_log.h)：
     库内 KLOG 兼容宏，转发到 host log ops；
-  - [`vendor/avatar-next/include/syscall_lab_arg.h`](vendor/avatar-next/include/syscall_lab_arg.h)：
+  - [`vendor/avatar-next/include/ks_arg.h`](vendor/avatar-next/include/ks_arg.h)：
     compiler va_list 兼容层；
-  - [`vendor/avatar-next/include/syscall_lab_string.h`](vendor/avatar-next/include/syscall_lab_string.h)：
+  - [`vendor/avatar-next/include/ks_string.h`](vendor/avatar-next/include/ks_string.h)：
     host C runtime 的 `memcpy`/`memset`/`strlen` 契约；
-  - [`vendor/avatar-next/include/syscall_lab.h`](vendor/avatar-next/include/syscall_lab.h)：
+  - [`vendor/avatar-next/include/ks.h`](vendor/avatar-next/include/ks.h)：
     公共 convenience header；
-  - [`vendor/avatar-next/kernel/linux/syscall_lab_config.h`](vendor/avatar-next/kernel/linux/syscall_lab_config.h)：
+  - [`vendor/avatar-next/kernel/linux/ks_config.h`](vendor/avatar-next/kernel/linux/ks_config.h)：
     阶段开关；
   - [`tests/fake_host`](tests/fake_host)：
     x86_64 架构头契约、host ops 实现和 syscall smoke test。
@@ -104,28 +104,28 @@
 ## 模块开关与依赖盘点
 
 开关在
-[`vendor/avatar-next/kernel/linux/syscall_lab_config.h`](vendor/avatar-next/kernel/linux/syscall_lab_config.h)：
+[`vendor/avatar-next/kernel/linux/ks_config.h`](vendor/avatar-next/kernel/linux/ks_config.h)：
 
 ```c
-#define SYSCALL_LAB_ENABLE_AVATAR_ABI    0  /* 私有 SYS_* 号段 */
-#define SYSCALL_LAB_ENABLE_NATIVE_TASK  0  /* kernel/linux/core: task/signal/futex/process */
-#define SYSCALL_LAB_ENABLE_FS           1  /* file/fd syscall 前端 */
-#ifndef SYSCALL_LAB_ENABLE_NATIVE_FS
-#define SYSCALL_LAB_ENABLE_NATIVE_FS    0  /* 原始 fs + io 实现（保留） */
+#define KS_ENABLE_AVATAR_ABI    0  /* 私有 SYS_* 号段 */
+#define KS_ENABLE_NATIVE_TASK  0  /* kernel/linux/core: task/signal/futex/process */
+#define KS_ENABLE_FS           1  /* file/fd syscall 前端 */
+#ifndef KS_ENABLE_NATIVE_FS
+#define KS_ENABLE_NATIVE_FS    0  /* 原始 fs + io 实现（保留） */
 #endif
-#define SYSCALL_LAB_ENABLE_MM           0  /* native mm/brk.c + mm/mmap.c */
-#define SYSCALL_LAB_ENABLE_NET          0  /* net（kt-demo 启用为 1） */
-#ifndef SYSCALL_LAB_ENABLE_NATIVE_NET
-#define SYSCALL_LAB_ENABLE_NATIVE_NET   0  /* 原始 ksocket/VFS socket（保留） */
+#define KS_ENABLE_MM           0  /* native mm/brk.c + mm/mmap.c */
+#define KS_ENABLE_NET          0  /* net（kt-demo 启用为 1） */
+#ifndef KS_ENABLE_NATIVE_NET
+#define KS_ENABLE_NATIVE_NET   0  /* 原始 ksocket/VFS socket（保留） */
 #endif
-#define SYSCALL_LAB_ENABLE_PROC_CREATE  0  /* clone/fork/vfork（host 模式走 host clone op） */
-#define SYSCALL_LAB_ENABLE_EXEC         0  /* execve/execveat（host 模式走 host exec op） */
+#define KS_ENABLE_PROC_CREATE  0  /* clone/fork/vfork（host 模式走 host clone op） */
+#define KS_ENABLE_EXEC         0  /* execve/execveat（host 模式走 host exec op） */
 ```
 
-对应 include、case 和函数体用 `#if` 保留。当前 `SYSCALL_LAB_ENABLE_FS=1` 是
+对应 include、case 和函数体用 `#if` 保留。当前 `KS_ENABLE_FS=1` 是
 host-backed file syscall 前端：VFS/fd/ext4 目录不进入 active library，文件 handler
-在 `syscall_host_fs.c` 中调用 host file/fd ops。原始 avatar-next fs/io 代码仍保留，
-由 `SYSCALL_LAB_ENABLE_NATIVE_FS` 选择，但当前 standalone 构建尚未接入。
+在 `ks_host_fs.c` 中调用 host file/fd ops。原始 avatar-next fs/io 代码仍保留，
+由 `KS_ENABLE_NATIVE_FS` 选择，但当前 standalone 构建尚未接入。
 
 Stage 7B 的核心文件/事件入口已接入；信号唤醒/`EINTR`、fcntl 文件锁和
 ext4 目录 dirfd 等增强留到后续阶段。原生 mm 关闭时，
@@ -138,10 +138,10 @@ flag 依赖由配置头的 `#error`
 （native 模式另需 `NATIVE_TASK + MM`）。
 
 `NATIVE_TASK=0` 时整个 `kernel/linux/core` 不在 active library 中；最小实现位于
-`syscall_host_core.c`：身份/exit/yield/TLS/CPU time/sleep/clone/wait/exec、
+`ks_host_core.c`：身份/exit/yield/TLS/CPU time/sleep/clone/wait/exec、
 信号状态/投递、futex WAIT/WAKE 和 rlimit/umask/prctl/times 策略走 host task
 ops；其余进程策略返回 `-ENOSYS`。kt-demo 以
-`SYSCALL_LAB_ENABLE_PROC_CREATE=1` 和 `SYSCALL_LAB_ENABLE_EXEC=1` 构建 host
+`KS_ENABLE_PROC_CREATE=1` 和 `KS_ENABLE_EXEC=1` 构建 host
 fork/exec 路径；独立 fake host 默认仍为 0。完整 core 保留，供 Stage 8 逐项接回。
 
 ## 独立构建与 smoke test
@@ -218,10 +218,10 @@ host-resolved 头为 `types.h`、`arch.h`、`exception.h`、`arch/x86_64/excepti
 | Stage 8Q | 0（host RLIMIT_AS/DATA enforcement） | 0 |
 | Stage 9I | 0（host MSG_WAITALL） | 0 |
 
-Stage 3 新增 `struct syscall_host_memory_ops`，Stage 4A 新增
-`struct syscall_host_system_ops`，Stage 4B 新增 `struct syscall_host_task_ops`，
-Stage 4C 新增 `struct syscall_host_log_ops`，Stage 7A 新增
-`struct syscall_host_file_ops`。memory/system/task/log/file 五类服务均已转到
+Stage 3 新增 `struct ks_host_memory_ops`，Stage 4A 新增
+`struct ks_host_system_ops`，Stage 4B 新增 `struct ks_host_task_ops`，
+Stage 4C 新增 `struct ks_host_log_ops`，Stage 7A 新增
+`struct ks_host_file_ops`。memory/system/task/log/file 五类服务均已转到
 host ops；active 中不再出现 `driver/time.h`、`task/*`、`time/itimer.h`、
 `rt/rt_latency.h`、`platform/platform_ops.h`、`kernel/linux/core/*`、`klog.h`、
 `arg.h` 或 `string.h`。原生 core 的完整代码仍保留，由 `NATIVE_TASK` 控制；
@@ -238,7 +238,7 @@ Stage 6 把库接入了真实 x86_64 宿主。kt-demo 在 [`Makefile`](../Makefi
 宿主实现集中在 [`host/user_mode.c`](../host/user_mode.c)：
 
 - 在 `user_mode_init()` 注册 memory/system/task/log/file 五组 host ops；
-- `user_syscall_dispatch()` 改为调用库的 `syscall_handler()`；
+- `user_syscall_dispatch()` 改为调用库的 `ks_handler()`；
 - 用户内存拷贝按 per-process root 逐页 `km_pgtable_walk()`，检查 `.user` 和读/写
   权限；坏指针返回 `-EFAULT`，不会触发内核 #PF；
 - task ops 使用 kt current task 的 `id`、per-process FS base、`kt_task_exit()` 和
@@ -332,17 +332,17 @@ Stage 5 又完成了 fake host 的独立构建和运行验证，Stage 7A 增加�
 - active host-backed 代码中不再直接访问 `task_t` 字段，也不再 include `task/*`、
   `klog.h`、`arg.h`、`string.h`；
 - 架构/ABI host 头由 `tests/fake_host/include` 提供；x86_64 smoke test 已经走通
-  真实 `syscall_handler`、x86 号翻译、用户 pointer EFAULT、host console write、
+  真实 `ks_handler`、x86 号翻译、用户 pointer EFAULT、host console write、
   host task/log/system/memory/file ops；
 - 完整 signal/futex/process 策略仍保留在 `kernel/linux/core`，由 `NATIVE_TASK`
   控制；host task ops 已接回 fork/wait/exec、基本信号投递、CLONE_VM 线程和
   基本 futex、rlimit/umask/prctl/times 基础状态，线程组完整生命周期、完整
   futex 扩展、rlimit 强制执行与完整 signal 语义仍在后续；
 - Stage 6 已在 x86 `kt-demo` 上实现并注册四组基础 host ops，Stage 7A 再增加
-  file/fd ops；SYSCALL 入口直接调用库的 `syscall_handler()`；demo 原有的
+  file/fd ops；SYSCALL 入口直接调用库的 `ks_handler()`；demo 原有的
   ring3、用户 root、static PIE、TLS 和多用户进程测试全部保留并通过；
 - Stage 7A 在 kt-demo 增加 per-process fd 表/cwd 和全局 ramfs node，注册
-  file/fd ops；库侧新增 `syscall_host_fs.c`，`SYSCALL_LAB_ENABLE_FS=1` 默认启用。
+  file/fd ops；库侧新增 `ks_host_fs.c`，`KS_ENABLE_FS=1` 默认启用。
   fake host 的 78 项 smoke 和 kt-demo 的文件闭环测试均通过；
 - Stage 7B 增加 host pipe/poll/fcntl/getdents64/eventfd2/epoll/ioctl API 和
   `readv/writev/pread64/pwrite64/pipe2/poll/select/pselect6/fcntl/getdents64/eventfd2/epoll`
@@ -398,7 +398,7 @@ Stage 5 又完成了 fake host 的独立构建和运行验证，Stage 7A 增加�
   SA_RESTART、fcntl 文件锁和目录 dirfd 等作为后续增强。Stage 7C 已提供 `/ext4/`
   lwext4 RAM blockdev；还没有真实磁盘驱动；
 - kt-demo 的 `host/lib/string.c` 提供库需要的 `memcpy`/`memset`/`strlen`，
-  `host/include` 提供 kt 与 trap frame；库契约仍以库内 `syscall_lab_*` 头为准。
+  `host/include` 提供 kt 与 trap frame；库契约仍以库内 `ks_*` 头为准。
 
 下一步继续 Stage 8 的线程组生命周期/COW，以及 Stage 9J 的真实网络评估或
 socket option 实际生效。lwext4 host 后端已在 Stage 7C 完成。

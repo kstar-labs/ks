@@ -17,26 +17,26 @@
 */
 #include "linux/syscall.h"
 #include "linux/syscall_internal.h"
-#include "linux/syscall_lab_config.h"
-#if SYSCALL_LAB_ENABLE_FS
+#include "linux/ks_config.h"
+#if KS_ENABLE_FS
 #include "linux/fs/fd/fd_pool.h"
 #include "linux/fs/char/pipe.h"
 #include "linux/fs/char/pty.h"
 #include <ext4.h>
 #endif
-#if SYSCALL_LAB_ENABLE_EXEC
+#if KS_ENABLE_EXEC
 #include "linux/fs/path/path.h"
 #include "linux/exec/elf_loader.h"
 #endif
 #include "linux/core/futex.h"
-#if SYSCALL_LAB_ENABLE_NET
+#if KS_ENABLE_NET
 #include "linux/net/ksocket.h"
 #endif
 #include "task/task.h"
 #include "linux/signal.h"
 #include "task/sched.h"
 #include "task/switch.h"
-#if SYSCALL_LAB_ENABLE_PROC_CREATE || SYSCALL_LAB_ENABLE_EXEC
+#if KS_ENABLE_PROC_CREATE || KS_ENABLE_EXEC
 /* clone/exec use the native mm implementation; both flags require MM=1. */
 #include "mm/user_layout.h"
 #include "mm/mm_vm.h"
@@ -47,9 +47,9 @@
 #include "string.h"
 #include "klog.h"
 #include "arch.h"
-#include "syscall_abi.h"
+#include "ks_abi.h"
 #include "list.h"
-#if SYSCALL_LAB_ENABLE_PROC_CREATE || SYSCALL_LAB_ENABLE_EXEC
+#if KS_ENABLE_PROC_CREATE || KS_ENABLE_EXEC
 #include "mm/shared_page.h"
 #endif
 #if ARCH_RISCV64
@@ -168,10 +168,10 @@ extern uint32_t g_task_id_cnt;
    里那条几 KiB 的命令行能完整传下去。
 */
 /*
- * syscall-lab stage 2: execve path disabled. Original helper kept below;
- * enable SYSCALL_LAB_ENABLE_EXEC to restore.
+ * ks stage 2: execve path disabled. Original helper kept below;
+ * enable KS_ENABLE_EXEC to restore.
  */
-#if SYSCALL_LAB_ENABLE_EXEC
+#if KS_ENABLE_EXEC
 static int exec_copy_vector(char **uvec, int maxc, char *store, size_t store_size, char **ptrs, int *out_n)
 {
     size_t used = 0;
@@ -237,7 +237,7 @@ static int exec_copy_vector(char **uvec, int maxc, char *store, size_t store_siz
     *out_n = n;
     return 0;
 }
-#endif /* SYSCALL_LAB_ENABLE_EXEC */
+#endif /* KS_ENABLE_EXEC */
 
 /* ───────────────────────────────────────────────────────────────
     sys_exit
@@ -258,11 +258,11 @@ void sys_exit(int status)
     }
 
     /*
-     * syscall-lab stage 2: fd cleanup is a host/FS responsibility. While the
+     * ks stage 2: fd cleanup is a host/FS responsibility. While the
      * library has no fd host port, exit leaves fd release to the host.
-     * Original cleanup is kept below under SYSCALL_LAB_ENABLE_FS.
+     * Original cleanup is kept below under KS_ENABLE_FS.
      */
-#if SYSCALL_LAB_ENABLE_FS
+#if KS_ENABLE_FS
     /* CLONE_VM/CLONE_FILES threads share fd objects with the process. */
     if (!task_is_thread(current)) {
         for (int _fd = 0; _fd < (int)TASK_MAX_FD; _fd++) {
@@ -276,7 +276,7 @@ void sys_exit(int status)
             fd_pool_free(_idx);
         }
     }
-#endif /* SYSCALL_LAB_ENABLE_FS */
+#endif /* KS_ENABLE_FS */
 
     /*
        prctl(PR_SET_PDEATHSIG)：父进程退出时给仍然存活的子进程投递信号。
@@ -367,10 +367,10 @@ void exit_group_handler(uint64_t regs[6])
        子进程的 fexecve() 都中招。
 */
 /*
- * syscall-lab stage 2: execve/execveat and the ELF file loader are disabled.
- * Original implementation kept below; enable SYSCALL_LAB_ENABLE_EXEC to restore.
+ * ks stage 2: execve/execveat and the ELF file loader are disabled.
+ * Original implementation kept below; enable KS_ENABLE_EXEC to restore.
  */
-#if SYSCALL_LAB_ENABLE_EXEC
+#if KS_ENABLE_EXEC
 static int64_t execve_common(const char *pathname, bool path_is_user, char **argv, char **envp, trap_frame_t *frame)
 {
     if (pathname == NULL)
@@ -446,8 +446,8 @@ static int64_t execve_common(const char *pathname, bool path_is_user, char **arg
         KLOG_WARN("[exec] pathname EFAULT pid=%u tgid=%u ppid=%u name='%s' path=%p from_user=%d ip=0x%llx sp=0x%llx "
                   "usp=0x%llx pte=0x%llx base=0x%llx next=0x%llx stack=0x%llx-0x%llx\n",
                   current->id, current->tgid, current->parent_id, current->name, (void *)pathname,
-                  arch_trap_frame_from_user(frame) ? 1 : 0, (unsigned long long)syscall_abi_ip(frame),
-                  (unsigned long long)syscall_abi_user_sp(frame), (unsigned long long)current->user_sp,
+                  arch_trap_frame_from_user(frame) ? 1 : 0, (unsigned long long)ks_abi_ip(frame),
+                  (unsigned long long)ks_abi_user_sp(frame), (unsigned long long)current->user_sp,
                   (unsigned long long)mm_vm_get_paddr(phys_to_virt((uint64_t)current->mm->pgd),
                                                       (uint64_t)pathname & ~(PAGE_SIZE - 1U)),
                   (unsigned long long)current->mm->mmap_base, (unsigned long long)current->mm->mmap_next,
@@ -574,17 +574,17 @@ void execveat_handler(uint64_t regs[6], trap_frame_t *frame)
 
     regs[0] = sys_execve_kernel(abs_path, argv, envp, frame);
 }
-#endif /* SYSCALL_LAB_ENABLE_EXEC */
+#endif /* KS_ENABLE_EXEC */
 
 /* ───────────────────────────────────────────────────────────────
     clone (fork + thread)
    ───────────────────────────────────────────────────────────────
 */
 /*
- * syscall-lab stage 2: clone/fork/vfork disabled. Process/thread creation
+ * ks stage 2: clone/fork/vfork disabled. Process/thread creation
  * depends on fd/fs/mm host objects; original code kept below.
  */
-#if SYSCALL_LAB_ENABLE_PROC_CREATE
+#if KS_ENABLE_PROC_CREATE
 void clone_handler(uint64_t regs[6], task_t *parent, trap_frame_t *frame)
 {
     uint64_t flags = regs[0];
@@ -970,7 +970,7 @@ void clone_handler(uint64_t regs[6], task_t *parent, trap_frame_t *frame)
         child->sp = arch_init_fork_child_stack(child->stack_base, TASK_STACK_SIZE, frame, child_stack, 0);
 
         KLOG_SYSCALL("[clone/fork] parent=%u child=%u elr=0x%llx usp=0x%llx\n", parent->id, child->id,
-                     syscall_abi_ip(frame), syscall_abi_user_sp(frame));
+                     ks_abi_ip(frame), ks_abi_user_sp(frame));
     }
 
     /* 信号继承（signal_struct 已在进入分支前共享/复制） */
@@ -1025,7 +1025,7 @@ void clone_handler(uint64_t regs[6], task_t *parent, trap_frame_t *frame)
     /* 父进程返回子进程 PID */
     regs[0] = (uint64_t)child->id;
 }
-#endif /* SYSCALL_LAB_ENABLE_PROC_CREATE */
+#endif /* KS_ENABLE_PROC_CREATE */
 
 /* ───────────────────────────────────────────────────────────────
     wait4 / waitid

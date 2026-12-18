@@ -1,5 +1,5 @@
 > 历史快照：分析基准是 `kt-demo` HEAD `95eb9d3`，早于独立库的 Stage 10A。
-> 当前 0.2.1 的 file metadata/statfs host ops 和 syscall 覆盖计数见
+> 当前 0.3.0 的 file metadata/statfs host ops 和 syscall 覆盖计数见
 > [stage10a-file-metadata.md](stage10a-file-metadata.md)；本文保留 kt-demo
 > 集成期的接入/缺口证据。
 
@@ -8,15 +8,15 @@
 分析基准：HEAD `95eb9d3`，当前 x86_64 `kt-demo` 的 host-backed 配置：
 
 ```text
-SYSCALL_LAB_ENABLE_FS=1
-SYSCALL_LAB_ENABLE_PROC_CREATE=1
-SYSCALL_LAB_ENABLE_EXEC=1
-SYSCALL_LAB_ENABLE_NET=1
-SYSCALL_LAB_ENABLE_NATIVE_TASK=0
-SYSCALL_LAB_ENABLE_NATIVE_FS=0
-SYSCALL_LAB_ENABLE_NATIVE_NET=0
-SYSCALL_LAB_ENABLE_MM=0
-SYSCALL_LAB_ENABLE_AVATAR_ABI=0
+KS_ENABLE_FS=1
+KS_ENABLE_PROC_CREATE=1
+KS_ENABLE_EXEC=1
+KS_ENABLE_NET=1
+KS_ENABLE_NATIVE_TASK=0
+KS_ENABLE_NATIVE_FS=0
+KS_ENABLE_NATIVE_NET=0
+KS_ENABLE_MM=0
+KS_ENABLE_AVATAR_ABI=0
 ```
 
 本文把“接入”拆成三层，避免把桩也算成可用实现：
@@ -41,7 +41,7 @@ SYSCALL_LAB_ENABLE_AVATAR_ABI=0
 
 ### 1.1 独立库默认配置的对照
 
-`syscall-lab` 默认配置只开 `FS=1`，`PROC_CREATE/EXEC/NET` 都是 0。同一次分析结果：
+`ks` 默认配置只开 `FS=1`，`PROC_CREATE/EXEC/NET` 都是 0。同一次分析结果：
 
 | 口径 | kt-demo 配置 | standalone 默认 |
 |---|---:|---:|
@@ -95,7 +95,7 @@ chmod fchmod chown fchown fchmodat fchownat
 utimensat mount umount2
 ```
 
-这些 handler 在 `syscall_host_fs.c` 中直接 `hostfs_enosys()`；host 未定义对应 file op。
+这些 handler 在 `ks_host_fs.c` 中直接 `hostfs_enosys()`；host 未定义对应 file op。
 
 ### 3.3 无条件 ENOSYS 的 task/identity/signal handler（17）
 
@@ -112,11 +112,11 @@ set_robust_list get_robust_list
 ### 3.4 依赖缺失 host op（2）
 
 - `getrusage`：当前 demo 没注册 `current_cpu_times`，`who=0/1` 会返回 ENOSYS；
-- `reboot`：当前 demo 没注册 system `reboot`/`shutdown`，handler 调 `syscall_lab_reboot()` 得到 ENOSYS。
+- `reboot`：当前 demo 没注册 system `reboot`/`shutdown`，handler 调 `ks_reboot()` 得到 ENOSYS。
 
 ## 4. host ops 契约与 demo 注册
 
-`syscall_host.h` 一共定义 **95** 个宿主函数指针；当前 demo 注册 **85**，缺 **10**。
+`ks_host.h` 一共定义 **95** 个宿主函数指针；当前 demo 注册 **85**，缺 **10**。
 
 | ops | 契约 | demo 注册 | 缺失 |
 |---|---:|---:|---|
@@ -130,7 +130,7 @@ set_robust_list get_robust_list
 
 注册入口：
 
-- `host/user_mode.c:user_syscall_host_init()`：memory / system / task / log；
+- `host/user_mode.c:user_ks_host_init()`：memory / system / task / log；
 - `host/host_fs.c:host_fs_register()`：file / net，并初始化 ramfs 和 `/ext4/` lwext4 后端。
 
 缺失的直接后果：
@@ -160,10 +160,10 @@ clock / uptime / CPU / reboot             -> system ops
 
 此外，库自身依赖：
 
-- `arch.h`、`syscall_abi.h`、`trap_frame_t` 等宿主 shim；
-- `syscall_host.h` 的 95 个函数指针与 signal state/policy 结构体；
-- 配置宏：`syscall_lab_config.h` 的 FS/PROC_CREATE/EXEC/NET/NATIVE_*/MM/AVATAR_ABI；
-- 自由编译环境：`-nostdinc`、freestanding、无 libc；当前 demo 通过 `host/syscall_lab/include` 和 `host/include` 提供类型/异常/arch shim。
+- `arch.h`、`ks_abi.h`、`trap_frame_t` 等宿主 shim；
+- `ks_host.h` 的 95 个函数指针与 signal state/policy 结构体；
+- 配置宏：`ks_config.h` 的 FS/PROC_CREATE/EXEC/NET/NATIVE_*/MM/AVATAR_ABI；
+- 自由编译环境：`-nostdinc`、freestanding、无 libc；当前 demo 通过 `host/ks/include` 和 `host/include` 提供类型/异常/arch shim。
 
 **库本身不直接依赖 kt、km 或 lwext4。** 这些只出现在 demo 的 host 实现里：
 
@@ -180,14 +180,14 @@ host/ext4_backend.c -> lwext4
 ```text
 user/demo_user.c
   -> x86 syscall entry (host/arch/x86_64/user.S, trap.c, kt task switch)
-  -> syscall_handler()
+  -> ks_handler()
      -> x86_translate_syscall()
      -> 主 switch
-        -> syscall_host_core.c      进程/信号/futex/rlimit/uname/time 等
-        -> syscall_host_fs.c        FS/fd/poll/epoll/eventfd/pipe/ioctl
-        -> syscall_host_net.c       socket 族
+        -> ks_host_core.c      进程/信号/futex/rlimit/uname/time 等
+        -> ks_host_fs.c        FS/fd/poll/epoll/eventfd/pipe/ioctl
+        -> ks_host_net.c       socket 族
         -> pmap_compat.c            arch_prctl/getrandom
-     -> syscall_host_{memory,system,task,log}.c   host ops 包装
+     -> ks_host_{memory,system,task,log}.c   host ops 包装
   -> host/user_mode.c / host/host_fs.c            host ops 实现
   -> kt / km / lwext4                             demo 内核资源
 ```
@@ -198,7 +198,7 @@ user/demo_user.c
 - `PROC_CREATE=1`、`EXEC=1` 必须 `FS=1`（fork 复制 fd、exec 读取文件）；
 - `NATIVE_FS=1` 需要 `NATIVE_TASK=1` 和 `MM=1`；
 - `NATIVE_NET=1` 需要 `NATIVE_TASK=1`；
-- `NATIVE_TASK=1` 时才编译 avatar-next `kernel/linux/core`，否则使用 `syscall_host_core.c` 的最小 host 实现；
+- `NATIVE_TASK=1` 时才编译 avatar-next `kernel/linux/core`，否则使用 `ks_host_core.c` 的最小 host 实现；
 - `NATIVE_TASK=0` 时 signal/futex 由 host task ops 支撑；
 - `MM=0` 时 brk/mmap 走 host memory ops，不编译原生 `mm/brk.c`、`mm/mmap.c`。
 

@@ -55,13 +55,13 @@ typedef enum {
 /* ── 系统调用处理函数 ──────────────────────────────────────────── */
 
 /*
-   syscall_handler - 系统调用分发器
+   ks_handler - 系统调用分发器
    @regs: 用户寄存器数组(x0-x7 为参数)
 
    从 x8 获取系统调用号, 分发到具体的处理函数。
    返回值写入 x0。
 */
-void syscall_handler(trap_frame_t *frame);
+void ks_handler(trap_frame_t *frame);
 
 /* ── 具体系统调用实现 ──────────────────────────────────────────── */
 

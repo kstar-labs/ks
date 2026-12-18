@@ -12,7 +12,7 @@
    - x86_write_msr / x86_write_fs_base — MSR 写入辅助(x86)
 */
 #include "linux/syscall_internal.h"
-#include "syscall_host.h"
+#include "ks_host.h"
 
 #if ARCH_X86_64
 void x86_write_msr(uint32_t msr, uint64_t value)
@@ -34,7 +34,7 @@ void arch_prctl_handler(uint64_t regs[6], task_t *current)
 
     (void)current;
 
-    if (!syscall_lab_task_tls_available()) {
+    if (!ks_task_tls_available()) {
         regs[0] = (uint64_t)(int64_t)-ENOSYS;
         return;
     }
@@ -47,14 +47,14 @@ void arch_prctl_handler(uint64_t regs[6], task_t *current)
            run smoke tests in user mode.
         */
         {
-            int rc = syscall_lab_set_current_fs_base(addr);
+            int rc = ks_set_current_fs_base(addr);
             regs[0] = rc < 0 ? (uint64_t)(int64_t)rc : 0;
         }
     } else if (code == X86_ARCH_GET_FS) {
         if (addr == 0) {
             regs[0] = (uint64_t)(int64_t)-EFAULT;
         } else {
-            uint64_t fs_base = syscall_lab_current_fs_base();
+            uint64_t fs_base = ks_current_fs_base();
             /*
              * Original direct user-store kept here for reference:
              *   *(uint64_t *)addr = current->fs_base;

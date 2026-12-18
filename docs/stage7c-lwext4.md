@@ -9,7 +9,7 @@
 
 Stage 7C 在 kt-demo 内引入 avatar-next 的 first-party lwext4 源码，用它格式化并挂载
 一个 RAM 块设备，挂载点为 `/ext4/`。库侧没有新增 ext4 依赖：文件 syscall 仍通过
-`syscall_host_file_ops`，路径 `/ext4/...` 只是 host_fs 在宿主内部路由到 lwext4。
+`ks_host_file_ops`，路径 `/ext4/...` 只是 host_fs 在宿主内部路由到 lwext4。
 
 ## 构建与移植
 
@@ -89,4 +89,4 @@ pipe/tty/poll/epoll 尚未实现。
 - `/ext4` 没有暴露成 ramfs 目录，`chdir("/ext4")` 和 `openat("/ext4", ...)`
   目前不可用；
 - 库代码不包含 `ext4_*` 符号；如果后续需要 native FS，可继续使用
-  `SYSCALL_LAB_ENABLE_NATIVE_FS` 保留的路线。
+  `KS_ENABLE_NATIVE_FS` 保留的路线。

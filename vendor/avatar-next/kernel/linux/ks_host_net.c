@@ -4,10 +4,10 @@
    Host-backed Linux socket frontend.  Copies user buffers/addresses into
    kernel buffers and forwards the operation to the host network port.
 */
-#include "linux/syscall_host_net.h"
+#include "linux/ks_host_net.h"
 #include "linux/syscall_internal.h"
-#include "syscall_host.h"
-#include "syscall_lab_string.h"
+#include "ks_host.h"
+#include "ks_string.h"
 
 #define HOSTNET_MAX_IO 1024U
 #define HOSTNET_MAX_ADDR 128U
@@ -43,14 +43,14 @@ struct hostnet_msghdr {
 _Static_assert(sizeof(struct hostnet_iovec) == 16U, "bad iovec");
 _Static_assert(sizeof(struct hostnet_msghdr) == 56U, "bad msghdr");
 
-static const struct syscall_host_net_ops *g_net_ops;
+static const struct ks_host_net_ops *g_net_ops;
 
-void syscall_lab_set_net_ops(const struct syscall_host_net_ops *ops)
+void ks_set_net_ops(const struct ks_host_net_ops *ops)
 {
     g_net_ops = ops;
 }
 
-#if SYSCALL_LAB_ENABLE_NET && !SYSCALL_LAB_ENABLE_NATIVE_NET
+#if KS_ENABLE_NET && !KS_ENABLE_NATIVE_NET
 
 static bool hostnet_available(void)
 {
@@ -687,4 +687,4 @@ void hostnet_recvmsg_handler(uint64_t regs[6])
     regs[0] = (uint64_t)rc;
 }
 
-#endif /* SYSCALL_LAB_ENABLE_NET && !SYSCALL_LAB_ENABLE_NATIVE_NET */
+#endif /* KS_ENABLE_NET && !KS_ENABLE_NATIVE_NET */

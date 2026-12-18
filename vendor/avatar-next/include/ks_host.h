@@ -1,5 +1,5 @@
 /*
-   syscall_host.h - syscall 库的宿主接口
+   ks_host.h - syscall 库的宿主接口
 
    库本身不直接访问物理页、页表、用户地址空间布局或具体 task_t。宿主需要提供：
      - user memory copy / range check
@@ -15,14 +15,14 @@
    接口，Stage 7 加入文件/fd 接口。完整的 signal/futex 语义仍留在原始
    avatar-next core 中，作为后续 host port。
 */
-#ifndef SYSCALL_HOST_H
-#define SYSCALL_HOST_H
+#ifndef KS_HOST_H
+#define KS_HOST_H
 
 #include "types.h"
-#include "syscall_lab_arg.h"
-#include "syscall_lab_signal.h"
+#include "ks_arg.h"
+#include "ks_signal.h"
 
-struct syscall_host_memory_ops {
+struct ks_host_memory_ops {
     /* 用户内存访问：成功返回 0，失败返回负值。 */
     int (*copy_from_user)(void *kdst, const void *usrc, uint64_t len);
     int (*copy_to_user)(void *udst, const void *ksrc, uint64_t len);
@@ -50,7 +50,7 @@ struct syscall_host_memory_ops {
     uint64_t (*mremap)(uint64_t old_addr, uint64_t old_size, uint64_t new_size, int flags, uint64_t new_addr);
 };
 
-struct syscall_host_system_ops {
+struct ks_host_system_ops {
     /* 单调时间（纳秒）与启动后毫秒数。 */
     uint64_t (*monotonic_ns)(void);
     uint64_t (*uptime_ms)(void);
@@ -78,27 +78,27 @@ struct syscall_host_system_ops {
    - write is raw console/log output (used by the legacy SYS_WRITE ABI).
    Unregistered operations are no-ops except write, which returns -ENOSYS.
 */
-struct syscall_host_log_ops {
-    void (*vprintf)(uint32_t level, uint64_t module, const char *fmt, syscall_lab_va_list ap);
-    int (*vformat)(char *buf, int size, const char *fmt, syscall_lab_va_list ap);
+struct ks_host_log_ops {
+    void (*vprintf)(uint32_t level, uint64_t module, const char *fmt, ks_va_list ap);
+    int (*vformat)(char *buf, int size, const char *fmt, ks_va_list ap);
     int (*write)(const char *buf, uint64_t len);
 };
 
 /* Signal state host port (Stage 8F). The host owns the storage; the library
    implements Linux signal semantics on top of these fields. */
-#define SYSCALL_LAB_SA_RESTART 0x10000000ULL
+#define KS_SA_RESTART 0x10000000ULL
 
-struct syscall_host_sigaction {
+struct ks_host_sigaction {
     uint64_t handler;
     uint64_t flags;
     uint64_t restorer;
     uint64_t mask;
 };
 
-struct syscall_host_signal_state {
-    struct syscall_host_sigaction actions[SYSCALL_LAB_NSIG];
+struct ks_host_signal_state {
+    struct ks_host_sigaction actions[KS_NSIG];
     uint64_t pending;
-    uint64_t pending_tid[SYSCALL_LAB_NSIG];
+    uint64_t pending_tid[KS_NSIG];
     uint64_t blocked;
     uint64_t saved_blocked;
     uint64_t frame_sp;
@@ -107,25 +107,25 @@ struct syscall_host_signal_state {
     uint64_t restart_rip;
 };
 
-#define SYSCALL_LAB_RLIMIT_COUNT  16U
-#define SYSCALL_LAB_TASK_NAME_LEN 16U
+#define KS_RLIMIT_COUNT  16U
+#define KS_TASK_NAME_LEN 16U
 
-struct syscall_host_rlimit {
+struct ks_host_rlimit {
     uint64_t cur;
     uint64_t max;
 };
 
-struct syscall_host_task_policy {
-    struct syscall_host_rlimit rlimits[SYSCALL_LAB_RLIMIT_COUNT];
+struct ks_host_task_policy {
+    struct ks_host_rlimit rlimits[KS_RLIMIT_COUNT];
     uint32_t umask;
     uint8_t dumpable;
     uint8_t no_new_privs;
     uint32_t pdeathsig;
-    char name[SYSCALL_LAB_TASK_NAME_LEN];
+    char name[KS_TASK_NAME_LEN];
     uint64_t start_time_ns;
 };
 
-struct syscall_host_task_ops {
+struct ks_host_task_ops {
     /* 当前任务身份。current_pid 是进程 ID（Linux getpid），current_tid 是线程 ID
        （Linux gettid；原私有 ABI 和历史 tracing 使用该值）。 */
     uint32_t (*current_pid)(void);
@@ -172,7 +172,7 @@ struct syscall_host_task_ops {
     int (*exec_current)(const char *path, char *const argv[], char *const envp[], void *frame);
 
     /* 当前用户进程的信号状态；非用户任务返回 NULL。 */
-    struct syscall_host_signal_state *(*signal_state)(void);
+    struct ks_host_signal_state *(*signal_state)(void);
 
     /* 向 pid/tid 投递信号。tid==0 时 pid 采用 kill 语义；否则按线程查找，
        pid>0 还要校验线程组 ID。sig==0 仅做存在性检查。 */
@@ -185,7 +185,7 @@ struct syscall_host_task_ops {
     int (*futex_wake)(uint64_t uaddr, int count);
 
     /* 当前用户进程的 rlimit/umask/prctl 状态；非用户任务返回 NULL。 */
-    struct syscall_host_task_policy *(*task_policy)(void);
+    struct ks_host_task_policy *(*task_policy)(void);
 
     /* Per-task signal mask (blocked set) and saved mask used across a user
        signal handler.  Signal actions/pending remain process-shared. */
@@ -196,10 +196,10 @@ struct syscall_host_task_ops {
 };
 
 /* 在启动阶段、任何 syscall 之前注册；ops 指向宿主静态存储。 */
-void syscall_lab_set_memory_ops(const struct syscall_host_memory_ops *ops);
-void syscall_lab_set_system_ops(const struct syscall_host_system_ops *ops);
-void syscall_lab_set_task_ops(const struct syscall_host_task_ops *ops);
-void syscall_lab_set_log_ops(const struct syscall_host_log_ops *ops);
+void ks_set_memory_ops(const struct ks_host_memory_ops *ops);
+void ks_set_system_ops(const struct ks_host_system_ops *ops);
+void ks_set_task_ops(const struct ks_host_task_ops *ops);
+void ks_set_log_ops(const struct ks_host_log_ops *ops);
 
 /*
    File/fd host port (Stage 7).
@@ -214,87 +214,87 @@ void syscall_lab_set_log_ops(const struct syscall_host_log_ops *ops);
 */
 
 /* canonical open(2) flags (asm-generic/x86_64 layout) */
-#define SYSCALL_LAB_O_RDONLY    00000000
-#define SYSCALL_LAB_O_WRONLY    00000001
-#define SYSCALL_LAB_O_RDWR      00000002
-#define SYSCALL_LAB_O_ACCMODE   00000003
-#define SYSCALL_LAB_O_CREAT     00000100
-#define SYSCALL_LAB_O_EXCL      00000200
-#define SYSCALL_LAB_O_NOCTTY    00000400
-#define SYSCALL_LAB_O_TRUNC     00001000
-#define SYSCALL_LAB_O_APPEND    00002000
-#define SYSCALL_LAB_O_NONBLOCK  00004000
-#define SYSCALL_LAB_O_DSYNC     00010000
-#define SYSCALL_LAB_O_ASYNC     00020000
-#define SYSCALL_LAB_O_DIRECT    00040000
-#define SYSCALL_LAB_O_LARGEFILE 00100000
-#define SYSCALL_LAB_O_DIRECTORY 00200000
-#define SYSCALL_LAB_O_NOFOLLOW  00400000
-#define SYSCALL_LAB_O_NOATIME   01000000
-#define SYSCALL_LAB_O_CLOEXEC   02000000
-#define SYSCALL_LAB_O_SYNC      04010000
+#define KS_O_RDONLY    00000000
+#define KS_O_WRONLY    00000001
+#define KS_O_RDWR      00000002
+#define KS_O_ACCMODE   00000003
+#define KS_O_CREAT     00000100
+#define KS_O_EXCL      00000200
+#define KS_O_NOCTTY    00000400
+#define KS_O_TRUNC     00001000
+#define KS_O_APPEND    00002000
+#define KS_O_NONBLOCK  00004000
+#define KS_O_DSYNC     00010000
+#define KS_O_ASYNC     00020000
+#define KS_O_DIRECT    00040000
+#define KS_O_LARGEFILE 00100000
+#define KS_O_DIRECTORY 00200000
+#define KS_O_NOFOLLOW  00400000
+#define KS_O_NOATIME   01000000
+#define KS_O_CLOEXEC   02000000
+#define KS_O_SYNC      04010000
 
 /* canonical *at flags and dirfd sentinel */
-#define SYSCALL_LAB_AT_FDCWD            (-100)
-#define SYSCALL_LAB_AT_SYMLINK_NOFOLLOW 0x100
-#define SYSCALL_LAB_AT_REMOVEDIR        0x200
-#define SYSCALL_LAB_AT_EMPTY_PATH       0x1000
+#define KS_AT_FDCWD            (-100)
+#define KS_AT_SYMLINK_NOFOLLOW 0x100
+#define KS_AT_REMOVEDIR        0x200
+#define KS_AT_EMPTY_PATH       0x1000
 
 /* seek whence */
-#define SYSCALL_LAB_SEEK_SET 0
-#define SYSCALL_LAB_SEEK_CUR 1
-#define SYSCALL_LAB_SEEK_END 2
+#define KS_SEEK_SET 0
+#define KS_SEEK_CUR 1
+#define KS_SEEK_END 2
 
 /* access(2) mode bits */
-#define SYSCALL_LAB_F_OK 0
-#define SYSCALL_LAB_X_OK 1
-#define SYSCALL_LAB_W_OK 2
-#define SYSCALL_LAB_R_OK 4
+#define KS_F_OK 0
+#define KS_X_OK 1
+#define KS_W_OK 2
+#define KS_R_OK 4
 
 /* renameat2 flags */
-#define SYSCALL_LAB_RENAME_NOREPLACE 1
-#define SYSCALL_LAB_RENAME_EXCHANGE  2
-#define SYSCALL_LAB_RENAME_WHITEOUT  4
+#define KS_RENAME_NOREPLACE 1
+#define KS_RENAME_EXCHANGE  2
+#define KS_RENAME_WHITEOUT  4
 
-/* file type bits used by struct syscall_host_stat.mode */
-#define SYSCALL_LAB_S_IFMT   0170000
-#define SYSCALL_LAB_S_IFREG  0100000
-#define SYSCALL_LAB_S_IFDIR  0040000
-#define SYSCALL_LAB_S_IFCHR  0020000
-#define SYSCALL_LAB_S_IFIFO  0010000
-#define SYSCALL_LAB_S_IFSOCK 0140000
-#define SYSCALL_LAB_S_IFLNK  0120000
+/* file type bits used by struct ks_host_stat.mode */
+#define KS_S_IFMT   0170000
+#define KS_S_IFREG  0100000
+#define KS_S_IFDIR  0040000
+#define KS_S_IFCHR  0020000
+#define KS_S_IFIFO  0010000
+#define KS_S_IFSOCK 0140000
+#define KS_S_IFLNK  0120000
 
 /* Linux dirent64 d_type values */
-#define SYSCALL_LAB_DT_UNKNOWN 0
-#define SYSCALL_LAB_DT_FIFO    1
-#define SYSCALL_LAB_DT_CHR     2
-#define SYSCALL_LAB_DT_DIR     4
-#define SYSCALL_LAB_DT_BLK     6
-#define SYSCALL_LAB_DT_REG     8
-#define SYSCALL_LAB_DT_LNK     10
-#define SYSCALL_LAB_DT_SOCK    12
-#define SYSCALL_LAB_DT_WHT     14
+#define KS_DT_UNKNOWN 0
+#define KS_DT_FIFO    1
+#define KS_DT_CHR     2
+#define KS_DT_DIR     4
+#define KS_DT_BLK     6
+#define KS_DT_REG     8
+#define KS_DT_LNK     10
+#define KS_DT_SOCK    12
+#define KS_DT_WHT     14
 
 /* fcntl(2) commands and fd flags used by the host fd table.
    More locking commands can be added later; unknown commands return -EINVAL. */
-#define SYSCALL_LAB_F_DUPFD         0
-#define SYSCALL_LAB_F_GETFD         1
-#define SYSCALL_LAB_F_SETFD         2
-#define SYSCALL_LAB_F_GETFL         3
-#define SYSCALL_LAB_F_SETFL         4
-#define SYSCALL_LAB_F_DUPFD_CLOEXEC 1030
-#define SYSCALL_LAB_FD_CLOEXEC      1
+#define KS_F_DUPFD         0
+#define KS_F_GETFD         1
+#define KS_F_SETFD         2
+#define KS_F_GETFL         3
+#define KS_F_SETFL         4
+#define KS_F_DUPFD_CLOEXEC 1030
+#define KS_FD_CLOEXEC      1
 
 /* Minimal TTY ioctl requests and host-neutral layouts. */
-#define SYSCALL_LAB_TCGETS     0x5401
-#define SYSCALL_LAB_TCSETS     0x5402
-#define SYSCALL_LAB_TCSETSW    0x5403
-#define SYSCALL_LAB_TCSETSF    0x5404
-#define SYSCALL_LAB_TIOCGWINSZ 0x5413
-#define SYSCALL_LAB_TIOCSWINSZ 0x5414
+#define KS_TCGETS     0x5401
+#define KS_TCSETS     0x5402
+#define KS_TCSETSW    0x5403
+#define KS_TCSETSF    0x5404
+#define KS_TIOCGWINSZ 0x5413
+#define KS_TIOCSWINSZ 0x5414
 
-struct syscall_host_termios {
+struct ks_host_termios {
     uint32_t c_iflag;
     uint32_t c_oflag;
     uint32_t c_cflag;
@@ -303,7 +303,7 @@ struct syscall_host_termios {
     uint8_t c_cc[19];
 };
 
-struct syscall_host_winsize {
+struct ks_host_winsize {
     uint16_t ws_row;
     uint16_t ws_col;
     uint16_t ws_xpixel;
@@ -311,34 +311,34 @@ struct syscall_host_winsize {
 };
 
 /* epoll(7) constants (Linux uapi values). */
-#define SYSCALL_LAB_EPOLLIN       0x001
-#define SYSCALL_LAB_EPOLLOUT      0x004
-#define SYSCALL_LAB_EPOLLERR      0x008
-#define SYSCALL_LAB_EPOLLHUP      0x010
-#define SYSCALL_LAB_EPOLLRDHUP    0x2000
-#define SYSCALL_LAB_EPOLLET       (1U << 31)
-#define SYSCALL_LAB_EPOLL_CTL_ADD 1
-#define SYSCALL_LAB_EPOLL_CTL_DEL 2
-#define SYSCALL_LAB_EPOLL_CTL_MOD 3
-#define SYSCALL_LAB_EPOLL_CLOEXEC 0x80000
+#define KS_EPOLLIN       0x001
+#define KS_EPOLLOUT      0x004
+#define KS_EPOLLERR      0x008
+#define KS_EPOLLHUP      0x010
+#define KS_EPOLLRDHUP    0x2000
+#define KS_EPOLLET       (1U << 31)
+#define KS_EPOLL_CTL_ADD 1
+#define KS_EPOLL_CTL_DEL 2
+#define KS_EPOLL_CTL_MOD 3
+#define KS_EPOLL_CLOEXEC 0x80000
 
-struct syscall_host_epoll_event {
+struct ks_host_epoll_event {
     uint32_t events;
     uint64_t data;
 };
 
 /* eventfd2(2) flags (Linux uapi values). */
-#define SYSCALL_LAB_EFD_SEMAPHORE 0x00001
-#define SYSCALL_LAB_EFD_NONBLOCK  0x00800
-#define SYSCALL_LAB_EFD_CLOEXEC   0x80000
+#define KS_EFD_SEMAPHORE 0x00001
+#define KS_EFD_NONBLOCK  0x00800
+#define KS_EFD_CLOEXEC   0x80000
 
 /* Linux getdents64 record prefix. d_name starts at byte 19 and records are
    padded to an 8-byte boundary. Hosts fill this raw Linux ABI layout; the
    library copies the host result to the user. */
-#define SYSCALL_LAB_DIRENT64_HEADER_SIZE      19U
-#define SYSCALL_LAB_DIRENT64_RECLEN(name_len) ((SYSCALL_LAB_DIRENT64_HEADER_SIZE + (name_len) + 1U + 7U) & ~7U)
+#define KS_DIRENT64_HEADER_SIZE      19U
+#define KS_DIRENT64_RECLEN(name_len) ((KS_DIRENT64_HEADER_SIZE + (name_len) + 1U + 7U) & ~7U)
 
-struct syscall_host_dirent64 {
+struct ks_host_dirent64 {
     uint64_t d_ino;
     int64_t d_off;
     uint16_t d_reclen;
@@ -347,14 +347,14 @@ struct syscall_host_dirent64 {
 };
 
 /* Linux poll(2) event bits (same across supported 64-bit ABIs). */
-#define SYSCALL_LAB_POLLIN   0x0001
-#define SYSCALL_LAB_POLLPRI  0x0002
-#define SYSCALL_LAB_POLLOUT  0x0004
-#define SYSCALL_LAB_POLLERR  0x0008
-#define SYSCALL_LAB_POLLHUP  0x0010
-#define SYSCALL_LAB_POLLNVAL 0x0020
+#define KS_POLLIN   0x0001
+#define KS_POLLPRI  0x0002
+#define KS_POLLOUT  0x0004
+#define KS_POLLERR  0x0008
+#define KS_POLLHUP  0x0010
+#define KS_POLLNVAL 0x0020
 
-struct syscall_host_pollfd {
+struct ks_host_pollfd {
     int32_t fd;
     uint16_t events;
     uint16_t revents;
@@ -362,7 +362,7 @@ struct syscall_host_pollfd {
 
 /* Host-neutral stat result. The library converts it to the target Linux ABI
    struct stat (x86_64/AArch64/RISC-V layouts differ in padding and field order). */
-struct syscall_host_stat {
+struct ks_host_stat {
     uint64_t dev;
     uint64_t ino;
     uint64_t nlink;
@@ -382,14 +382,14 @@ struct syscall_host_stat {
 };
 
 /* Host-neutral timespec for utimensat (Linux timespec layout, 64-bit fields). */
-struct syscall_host_timespec {
+struct ks_host_timespec {
     int64_t tv_sec;
     int64_t tv_nsec;
 };
 
 /* Host-neutral statfs result; the library converts it to the target ABI.
    Field order matches the x86_64/asm-generic `struct statfs` (120 bytes). */
-struct syscall_host_statfs {
+struct ks_host_statfs {
     int64_t f_type;
     int64_t f_bsize;
     uint64_t f_blocks;
@@ -404,7 +404,7 @@ struct syscall_host_statfs {
     int64_t f_spare[4];
 };
 
-struct syscall_host_file_ops {
+struct ks_host_file_ops {
     /* Path/fd calls. Return fd/bytes/length or negative Linux errno. */
     int64_t (*openat)(int dirfd, const char *path, int flags, int mode);
     int64_t (*close)(int fd);
@@ -412,8 +412,8 @@ struct syscall_host_file_ops {
     int64_t (*write)(int fd, const void *kbuf, uint64_t len);
     int64_t (*lseek)(int fd, int64_t offset, int whence);
 
-    int64_t (*fstat)(int fd, struct syscall_host_stat *out);
-    int64_t (*newfstatat)(int dirfd, const char *path, struct syscall_host_stat *out, int flags);
+    int64_t (*fstat)(int fd, struct ks_host_stat *out);
+    int64_t (*newfstatat)(int dirfd, const char *path, struct ks_host_stat *out, int flags);
 
     /* getcwd 返回包含结尾 NUL 的字节数；空间不足返回 -ERANGE。 */
     int64_t (*getcwd)(char *buf, uint64_t size);
@@ -448,13 +448,13 @@ struct syscall_host_file_ops {
        epoll_pwait fills events and waits for timeout_ms (< 0 = infinite). */
     int64_t (*epoll_create1)(int flags);
     int64_t (*epoll_ctl)(int epfd, int op, int fd, uint32_t events, uint64_t data);
-    int64_t (*epoll_pwait)(int epfd, struct syscall_host_epoll_event *events, int maxevents, int timeout_ms);
+    int64_t (*epoll_pwait)(int epfd, struct ks_host_epoll_event *events, int maxevents, int timeout_ms);
 
     /* pipe2 creates two host fds and writes them to the kernel int[2] array.
        poll checks the host fd table; timeout_ms < 0 waits without a deadline.
        Return number of fds with non-zero revents, or negative errno. */
     int64_t (*pipe2)(int fds[2], int flags);
-    int64_t (*poll)(struct syscall_host_pollfd *fds, uint32_t nfds, int timeout_ms);
+    int64_t (*poll)(struct ks_host_pollfd *fds, uint32_t nfds, int timeout_ms);
 
     /* Stage 10A: file metadata, links, statfs and utimensat.  A NULL op
        returns ENOSYS from its handler; linkat historically returns EPERM so
@@ -468,24 +468,24 @@ struct syscall_host_file_ops {
                        uint32_t gid, int flags);
     int64_t (*fchown)(int fd, uint32_t uid, uint32_t gid);
     int64_t (*utimensat)(int dirfd, const char *path,
-                         const struct syscall_host_timespec *times,
+                         const struct ks_host_timespec *times,
                          int flags);
-    int64_t (*statfs)(const char *path, struct syscall_host_statfs *out);
-    int64_t (*fstatfs)(int fd, struct syscall_host_statfs *out);
+    int64_t (*statfs)(const char *path, struct ks_host_statfs *out);
+    int64_t (*fstatfs)(int fd, struct ks_host_statfs *out);
     int64_t (*linkat)(int olddirfd, const char *oldpath, int newdirfd,
                       const char *newpath, int flags);
     int64_t (*symlinkat)(const char *target, int newdirfd,
                          const char *linkpath);
 };
 
-void syscall_lab_set_file_ops(const struct syscall_host_file_ops *ops);
+void ks_set_file_ops(const struct ks_host_file_ops *ops);
 
 /*
    Host-backed network port used by the Linux socket syscall frontend.
    Addresses are copied by the library into canonical Linux sockaddr buffers;
    data pointers always refer to kernel buffers owned by the library.
 */
-struct syscall_host_net_ops {
+struct ks_host_net_ops {
     int (*socket)(int domain, int type, int protocol);
     int (*socketpair)(int domain, int type, int protocol, int fds[2]);
     int (*bind)(int fd, const void *addr, uint32_t len);
@@ -508,61 +508,61 @@ struct syscall_host_net_ops {
                     uint32_t *nfds);
 };
 
-void syscall_lab_set_net_ops(const struct syscall_host_net_ops *ops);
+void ks_set_net_ops(const struct ks_host_net_ops *ops);
 
 /* 库内部和宿主都可使用的内存信息/布局辅助函数。 */
-uint64_t syscall_lab_total_pages(void);
-uint64_t syscall_lab_free_pages(void);
-uint64_t syscall_lab_page_size(void);
-uint64_t syscall_lab_sigret_page(void);
+uint64_t ks_total_pages(void);
+uint64_t ks_free_pages(void);
+uint64_t ks_page_size(void);
+uint64_t ks_sigret_page(void);
 
 /* 库内部和宿主都可使用的系统辅助函数。未注册时返回 0 / 无操作 / -ENOSYS。 */
-uint64_t syscall_lab_monotonic_ns(void);
-uint64_t syscall_lab_uptime_ms(void);
-void syscall_lab_delay_ms(uint32_t ms);
-uint32_t syscall_lab_current_cpu(void);
-uint32_t syscall_lab_cpu_count(void);
-void syscall_lab_syscall_latency(uint64_t duration_ns, uint32_t syscall_nr);
-int syscall_lab_reboot(void);
-int syscall_lab_shutdown(void);
+uint64_t ks_monotonic_ns(void);
+uint64_t ks_uptime_ms(void);
+void ks_delay_ms(uint32_t ms);
+uint32_t ks_current_cpu(void);
+uint32_t ks_cpu_count(void);
+void ks_syscall_latency(uint64_t duration_ns, uint32_t syscall_nr);
+int ks_reboot(void);
+int ks_shutdown(void);
 
 /* 任务能力探测：供 host-backed core 在缺少对应 op 时返回 -ENOSYS。 */
-bool syscall_lab_task_identity_available(void);
-bool syscall_lab_task_tls_available(void);
-bool syscall_lab_task_cpu_times_available(void);
+bool ks_task_identity_available(void);
+bool ks_task_tls_available(void);
+bool ks_task_cpu_times_available(void);
 
 /* 库内部和宿主都可使用的 task 辅助函数。未注册时返回 0 / 空操作 / -ENOSYS。 */
-uint32_t syscall_lab_current_pid(void);
-uint32_t syscall_lab_current_tid(void);
-uint32_t syscall_lab_current_ppid(void);
-uint32_t syscall_lab_current_uid(void);
-uint32_t syscall_lab_current_euid(void);
-uint32_t syscall_lab_current_gid(void);
-uint32_t syscall_lab_current_egid(void);
-bool syscall_lab_current_is_user_process(void);
-uint32_t syscall_lab_process_count(void);
-uint64_t syscall_lab_current_fs_base(void);
-int syscall_lab_set_current_fs_base(uint64_t fs_base);
-void syscall_lab_current_cpu_times(uint64_t *utime_ns, uint64_t *stime_ns);
-void syscall_lab_exit_current(int status);
-int syscall_lab_yield_current(void);
-int syscall_lab_sleep_until_ns(uint64_t deadline_ns);
-int syscall_lab_clone_current(uint64_t flags, uint64_t child_stack, void *frame);
-int syscall_lab_wait_child(int pid, int options, int *exit_code, uint64_t *utime_ns, uint64_t *stime_ns);
-int syscall_lab_exec_current(const char *path, char *const argv[], char *const envp[], void *frame);
-struct syscall_host_signal_state *syscall_lab_signal_state(void);
-int syscall_lab_send_signal(int pid, int tid, int sig);
-int syscall_lab_futex_wait(uint64_t uaddr, uint32_t expected, uint64_t deadline_ns);
-int syscall_lab_futex_wake(uint64_t uaddr, int count);
-struct syscall_host_task_policy *syscall_lab_task_policy(void);
-uint64_t syscall_lab_signal_mask_get(void);
-void syscall_lab_signal_mask_set(uint64_t mask);
-uint64_t syscall_lab_signal_saved_mask_get(void);
-void syscall_lab_signal_saved_mask_set(uint64_t mask);
+uint32_t ks_current_pid(void);
+uint32_t ks_current_tid(void);
+uint32_t ks_current_ppid(void);
+uint32_t ks_current_uid(void);
+uint32_t ks_current_euid(void);
+uint32_t ks_current_gid(void);
+uint32_t ks_current_egid(void);
+bool ks_current_is_user_process(void);
+uint32_t ks_process_count(void);
+uint64_t ks_current_fs_base(void);
+int ks_set_current_fs_base(uint64_t fs_base);
+void ks_current_cpu_times(uint64_t *utime_ns, uint64_t *stime_ns);
+void ks_exit_current(int status);
+int ks_yield_current(void);
+int ks_sleep_until_ns(uint64_t deadline_ns);
+int ks_clone_current(uint64_t flags, uint64_t child_stack, void *frame);
+int ks_wait_child(int pid, int options, int *exit_code, uint64_t *utime_ns, uint64_t *stime_ns);
+int ks_exec_current(const char *path, char *const argv[], char *const envp[], void *frame);
+struct ks_host_signal_state *ks_signal_state(void);
+int ks_send_signal(int pid, int tid, int sig);
+int ks_futex_wait(uint64_t uaddr, uint32_t expected, uint64_t deadline_ns);
+int ks_futex_wake(uint64_t uaddr, int count);
+struct ks_host_task_policy *ks_task_policy(void);
+uint64_t ks_signal_mask_get(void);
+void ks_signal_mask_set(uint64_t mask);
+uint64_t ks_signal_saved_mask_get(void);
+void ks_signal_saved_mask_set(uint64_t mask);
 
 /* 日志/控制台入口。 */
-void syscall_lab_log_printf(uint32_t level, uint64_t module, const char *fmt, ...);
-int syscall_lab_log_format(char *buf, int size, const char *fmt, ...);
-int syscall_lab_log_write(const char *buf, uint64_t len);
+void ks_log_printf(uint32_t level, uint64_t module, const char *fmt, ...);
+int ks_log_format(char *buf, int size, const char *fmt, ...);
+int ks_log_write(const char *buf, uint64_t len);
 
-#endif /* SYSCALL_HOST_H */
+#endif /* KS_HOST_H */

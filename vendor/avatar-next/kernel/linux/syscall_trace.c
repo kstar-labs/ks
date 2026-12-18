@@ -22,32 +22,32 @@
 
 #include "linux/syscall_trace.h"
 #include "linux/syscall_internal.h" /* LINUX_SYS_*, copy_string_from_user */
-#include "linux/syscall_lab_config.h"
-#include "syscall_host.h"
-#include "syscall_lab_log.h"
+#include "linux/ks_config.h"
+#include "ks_host.h"
+#include "ks_log.h"
 
 /* Host formatter (C99 snprintf semantics); optional. */
-#define trace_snprintf syscall_lab_log_format
+#define trace_snprintf ks_log_format
 
 /* ── 环形缓冲本体 ───────────────────────────────────────────────── */
 
-static syscall_trace_rec_t s_ring[SYSCALL_LAB_MAX_CPUS][SYSCALL_TRACE_DEPTH];
-static uint32_t s_head[SYSCALL_LAB_MAX_CPUS];    /* 下一个要写的槽位 */
-static uint64_t s_seq[SYSCALL_LAB_MAX_CPUS];     /* 每 CPU 单调序号 */
-static uint32_t s_pending[SYSCALL_LAB_MAX_CPUS]; /* 待回填的槽位 */
-static uint8_t s_pending_valid[SYSCALL_LAB_MAX_CPUS];
+static syscall_trace_rec_t s_ring[KS_MAX_CPUS][SYSCALL_TRACE_DEPTH];
+static uint32_t s_head[KS_MAX_CPUS];    /* 下一个要写的槽位 */
+static uint64_t s_seq[KS_MAX_CPUS];     /* 每 CPU 单调序号 */
+static uint32_t s_pending[KS_MAX_CPUS]; /* 待回填的槽位 */
+static uint8_t s_pending_valid[KS_MAX_CPUS];
 
 static inline uint32_t trace_cpu(void)
 {
-    uint32_t c = syscall_lab_current_cpu();
-    return (c < SYSCALL_LAB_MAX_CPUS) ? c : 0U;
+    uint32_t c = ks_current_cpu();
+    return (c < KS_MAX_CPUS) ? c : 0U;
 }
 
 uint32_t syscall_trace_count(void)
 {
     uint32_t n = 0;
 
-    for (uint32_t c = 0; c < SYSCALL_LAB_MAX_CPUS; c++) {
+    for (uint32_t c = 0; c < KS_MAX_CPUS; c++) {
         uint64_t s = s_seq[c];
         n += (uint32_t)((s < SYSCALL_TRACE_DEPTH) ? s : SYSCALL_TRACE_DEPTH);
     }
@@ -295,7 +295,7 @@ void syscall_trace_enter(uint16_t pid, uint32_t nr, uint64_t a0, uint64_t a1, ui
     r->a1 = a1;
     r->a2 = a2;
     r->ret = (int64_t)SYSCALL_TRACE_PENDING;
-    r->at_ms = (uint32_t)syscall_lab_uptime_ms();
+    r->at_ms = (uint32_t)ks_uptime_ms();
     r->pid = pid;
     r->nr = (uint16_t)nr;
     r->flags = 0;
@@ -380,7 +380,7 @@ static int render_one(char *out, int len, const syscall_trace_rec_t *r)
 
 int syscall_trace_render(uint16_t pid_filter, uint32_t max, char *out, int len)
 {
-    merge_cur_t cur[SYSCALL_LAB_MAX_CPUS];
+    merge_cur_t cur[KS_MAX_CPUS];
     int pos = 0;
 
     if (out == NULL || len <= 0)
@@ -389,7 +389,7 @@ int syscall_trace_render(uint16_t pid_filter, uint32_t max, char *out, int len)
     out[0] = '\0';
 
     /* 初始化每个 CPU 的游标：指向它自己"最近 DEPTH 条"里最旧的那条 */
-    for (uint32_t c = 0; c < SYSCALL_LAB_MAX_CPUS; c++) {
+    for (uint32_t c = 0; c < KS_MAX_CPUS; c++) {
         uint64_t cnt = s_seq[c];
         if (cnt > SYSCALL_TRACE_DEPTH)
             cnt = SYSCALL_TRACE_DEPTH;
@@ -403,7 +403,7 @@ int syscall_trace_render(uint16_t pid_filter, uint32_t max, char *out, int len)
         uint32_t best_ms = 0;
         uint64_t best_seq = 0;
 
-        for (uint32_t c = 0; c < SYSCALL_LAB_MAX_CPUS; c++) {
+        for (uint32_t c = 0; c < KS_MAX_CPUS; c++) {
             if (cur[c].left == 0U)
                 continue;
 

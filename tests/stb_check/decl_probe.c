@@ -1,14 +1,14 @@
 /* SPDX-License-Identifier: MIT */
-#include "syscall_lab.h"
-#include "syscall_lab.h"
+#include "ks.h"
+#include "ks.h"
 
-_Static_assert(SYSCALL_LAB_NSIG == 64U, "public NSIG");
-_Static_assert(SYSCALL_LAB_SIGCHLD == 17, "public SIGCHLD");
-_Static_assert(SYSCALL_LAB_SIG_IGN == 1ULL, "public SIG_IGN");
+_Static_assert(KS_NSIG == 64U, "public NSIG");
+_Static_assert(KS_SIGCHLD == 17, "public SIGCHLD");
+_Static_assert(KS_SIG_IGN == 1ULL, "public SIG_IGN");
 
 int stb_decl_probe(void)
 {
-    void (*handler)(trap_frame_t *) = syscall_handler;
-    return (handler != NULL) + (int)SYSCALL_LAB_VERSION_MAJOR +
+    void (*handler)(trap_frame_t *) = ks_handler;
+    return (handler != NULL) + (int)KS_VERSION_MAJOR +
            (int)sizeof(trap_frame_t) / 1024;
 }

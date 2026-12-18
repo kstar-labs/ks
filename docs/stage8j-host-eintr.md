@@ -42,7 +42,7 @@ signal 时返回 `-EINTR`；库在 syscall 返回路径先保留 `-EINTR`，随�
 - `host_futex_wait()` 进入等待前也检查 pending，避免已挂起信号漏检。
 
 库侧信号投递仍在 `syscall.c` 的 syscall 返回路径执行：host handler 返回
-`-EINTR`，`syscall_abi_set_ret()` 保存返回值，`deliver_pending_signals()` 构造
+`-EINTR`，`ks_abi_set_ret()` 保存返回值，`deliver_pending_signals()` 构造
 handler frame；用户 handler 返回后 rt_sigreturn 恢复原帧，阻塞 syscall 得到
 `-EINTR`。
 

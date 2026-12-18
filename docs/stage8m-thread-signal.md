@@ -5,11 +5,11 @@ Stage 8M 给共享进程信号状态增加每个信号的 target TID：线程定
 
 ## per-signal target
 
-[`syscall_host.h`](../vendor/avatar-next/include/syscall_host.h) 的
-`struct syscall_host_signal_state` 增加：
+[`ks_host.h`](../vendor/avatar-next/include/ks_host.h) 的
+`struct ks_host_signal_state` 增加：
 
 ```c
-uint64_t pending_tid[SYSCALL_LAB_NSIG];  /* 0=进程定向，否则目标 task id */
+uint64_t pending_tid[KS_NSIG];  /* 0=进程定向，否则目标 task id */
 ```
 
 - host `tkill`/`tgkill` 路径（`tid != 0`）通过 `user_find_by_tid()` 查找目标；

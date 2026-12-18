@@ -3,23 +3,23 @@
 
    Minimal host-backed core handlers (Stage 4B).
 
-   When SYSCALL_LAB_ENABLE_NATIVE_TASK is 0, kernel/linux/core is not part of
+   When KS_ENABLE_NATIVE_TASK is 0, kernel/linux/core is not part of
    the library. These symbols keep the syscall switch intact: identity, exit,
    yield, sleep, clone (fork and CLONE_VM threads), wait, exec, signals,
    futex WAIT/WAKE and rlimit/umask/prctl/times policy use the host task port;
    remaining Linux process policy returns -ENOSYS until it gets a host interface.
 
    Original implementations remain in kernel/linux/core behind
-   SYSCALL_LAB_ENABLE_NATIVE_TASK.
+   KS_ENABLE_NATIVE_TASK.
 */
-#include "linux/syscall_lab_config.h"
+#include "linux/ks_config.h"
 
-#if !SYSCALL_LAB_ENABLE_NATIVE_TASK
+#if !KS_ENABLE_NATIVE_TASK
 #include "linux/syscall_internal.h"
 #include "linux/syscall.h"
 #include "linux/signal.h"
-#include "syscall_host.h"
-#include "syscall_lab_string.h"
+#include "ks_host.h"
+#include "ks_string.h"
 
 static void host_core_enosys(uint64_t regs[6])
 {
@@ -28,7 +28,7 @@ static void host_core_enosys(uint64_t regs[6])
 
 void sys_exit(int status)
 {
-    syscall_lab_exit_current(status);
+    ks_exit_current(status);
     /*
        A host exit must not return. If a minimal host leaves the callback empty,
        keep the noreturn contract rather than falling back into the syscall
@@ -58,7 +58,7 @@ void wait_handler(uint64_t regs[6], task_t *me)
     int options = (int)regs[2];
 
     (void)me;
-    rc = syscall_lab_wait_child(wait_pid, options, &exit_code,
+    rc = ks_wait_child(wait_pid, options, &exit_code,
                                 &utime_ns, &stime_ns);
     if (rc <= 0) {
         regs[0] = (uint64_t)rc;
@@ -89,7 +89,7 @@ void wait_handler(uint64_t regs[6], task_t *me)
     regs[0] = (uint64_t)rc;
 }
 
-#if SYSCALL_LAB_ENABLE_EXEC
+#if KS_ENABLE_EXEC
 #define HOST_EXEC_MAX_VEC 8U
 #define HOST_EXEC_ARG_BYTES 512U
 #define HOST_EXEC_ENV_BYTES 512U
@@ -153,15 +153,15 @@ void host_execve_handler(uint64_t regs[6], trap_frame_t *frame)
         regs[0] = (uint64_t)rc;
         return;
     }
-    rc = syscall_lab_exec_current(path, argv, envp, frame);
+    rc = ks_exec_current(path, argv, envp, frame);
     regs[0] = (uint64_t)rc;
 }
-#endif /* SYSCALL_LAB_ENABLE_EXEC */
+#endif /* KS_ENABLE_EXEC */
 
-#if SYSCALL_LAB_ENABLE_PROC_CREATE
+#if KS_ENABLE_PROC_CREATE
 void host_clone_handler(uint64_t regs[6], trap_frame_t *frame)
 {
-    int64_t rc = syscall_lab_clone_current(regs[0], regs[1], frame);
+    int64_t rc = ks_clone_current(regs[0], regs[1], frame);
 
     regs[0] = (uint64_t)rc;
 }
@@ -171,7 +171,7 @@ void proc_ids_handler(uint64_t syscall_num, uint64_t regs[6], task_t *current)
 {
     (void)current;
 
-    if (!syscall_lab_task_identity_available()) {
+    if (!ks_task_identity_available()) {
         host_core_enosys(regs);
         return;
     }
@@ -183,28 +183,28 @@ void proc_ids_handler(uint64_t syscall_num, uint64_t regs[6], task_t *current)
            currently only has to return the TID. Full futex wake remains a
            later task-policy port.
         */
-        regs[0] = (uint64_t)syscall_lab_current_tid();
+        regs[0] = (uint64_t)ks_current_tid();
         break;
     case LINUX_SYS_GETTID:
-        regs[0] = (uint64_t)syscall_lab_current_tid();
+        regs[0] = (uint64_t)ks_current_tid();
         break;
     case LINUX_SYS_GETPID:
-        regs[0] = (uint64_t)syscall_lab_current_pid();
+        regs[0] = (uint64_t)ks_current_pid();
         break;
     case LINUX_SYS_GETPPID:
-        regs[0] = (uint64_t)syscall_lab_current_ppid();
+        regs[0] = (uint64_t)ks_current_ppid();
         break;
     case LINUX_SYS_GETUID:
-        regs[0] = (uint64_t)syscall_lab_current_uid();
+        regs[0] = (uint64_t)ks_current_uid();
         break;
     case LINUX_SYS_GETEUID:
-        regs[0] = (uint64_t)syscall_lab_current_euid();
+        regs[0] = (uint64_t)ks_current_euid();
         break;
     case LINUX_SYS_GETGID:
-        regs[0] = (uint64_t)syscall_lab_current_gid();
+        regs[0] = (uint64_t)ks_current_gid();
         break;
     case LINUX_SYS_GETEGID:
-        regs[0] = (uint64_t)syscall_lab_current_egid();
+        regs[0] = (uint64_t)ks_current_egid();
         break;
     default:
         host_core_enosys(regs);
@@ -214,7 +214,7 @@ void proc_ids_handler(uint64_t syscall_num, uint64_t regs[6], task_t *current)
 
 void sched_yield_handler(uint64_t regs[6])
 {
-    int rc = syscall_lab_yield_current();
+    int rc = ks_yield_current();
     regs[0] = (rc < 0) ? (uint64_t)(int64_t)rc : 0;
 }
 
@@ -255,9 +255,9 @@ void nanosleep_handler(uint64_t regs[6])
         regs[0] = (uint64_t)rc;
         return;
     }
-    now = syscall_lab_monotonic_ns();
+    now = ks_monotonic_ns();
     deadline = duration > UINT64_MAX - now ? UINT64_MAX : now + duration;
-    rc = syscall_lab_sleep_until_ns(deadline);
+    rc = ks_sleep_until_ns(deadline);
     if (rc < 0) {
         regs[0] = (uint64_t)rc;
         return;
@@ -312,10 +312,10 @@ void clock_nanosleep_handler(uint64_t regs[6])
     if ((flags & 1U) != 0U) {
         deadline = ns;
     } else {
-        now = syscall_lab_monotonic_ns();
+        now = ks_monotonic_ns();
         deadline = ns > UINT64_MAX - now ? UINT64_MAX : now + ns;
     }
-    rc = syscall_lab_sleep_until_ns(deadline);
+    rc = ks_sleep_until_ns(deadline);
     if (rc < 0) {
         regs[0] = (uint64_t)rc;
         return;
@@ -357,17 +357,17 @@ void futex_handler(uint64_t regs[6])
                 regs[0] = (uint64_t)rc;
                 return;
             }
-            now = syscall_lab_monotonic_ns();
+            now = ks_monotonic_ns();
             deadline = duration > UINT64_MAX - now
                            ? UINT64_MAX
                            : now + duration;
         }
-        regs[0] = (uint64_t)(int64_t)syscall_lab_futex_wait(uaddr, val,
+        regs[0] = (uint64_t)(int64_t)ks_futex_wait(uaddr, val,
                                                             deadline);
         return;
     }
     if (op == FUTEX_WAKE) {
-        regs[0] = (uint64_t)(int64_t)syscall_lab_futex_wake(uaddr,
+        regs[0] = (uint64_t)(int64_t)ks_futex_wake(uaddr,
                                                             (int)regs[2]);
         return;
     }
@@ -402,7 +402,7 @@ static bool hostcore_signal_ignored_by_default(int sig)
 
 void deliver_pending_signals(task_t *t, trap_frame_t *frame)
 {
-    struct syscall_host_signal_state *state = syscall_lab_signal_state();
+    struct ks_host_signal_state *state = ks_signal_state();
     uint64_t unblocked;
     uint64_t bit;
     uint64_t current_mask;
@@ -410,20 +410,20 @@ void deliver_pending_signals(task_t *t, trap_frame_t *frame)
     uint64_t restorer;
     uint64_t sa_mask;
     int sig;
-    struct syscall_host_sigaction *action;
+    struct ks_host_sigaction *action;
 
     (void)t;
     if (state == NULL || frame == NULL)
         return;
     if (state->frame_sp != 0U)
         return; /* only one user sigframe; defer further signals */
-    current_mask = syscall_lab_signal_mask_get();
+    current_mask = ks_signal_mask_get();
     unblocked = state->pending & ~current_mask;
     if (unblocked == 0U)
         return;
-    current_tid = syscall_lab_current_tid();
+    current_tid = ks_current_tid();
     sig = 0;
-    for (int i = 0; i < (int)SYSCALL_LAB_NSIG; i++) {
+    for (int i = 0; i < (int)KS_NSIG; i++) {
         if ((unblocked & (1ULL << (uint32_t)i)) == 0U)
             continue;
         if (state->pending_tid[i] != 0U &&
@@ -444,20 +444,20 @@ void deliver_pending_signals(task_t *t, trap_frame_t *frame)
     if (action->handler == SIG_DFL) {
         if (hostcore_signal_ignored_by_default(sig))
             return;
-        syscall_lab_exit_current(128 + sig);
+        ks_exit_current(128 + sig);
         return;
     }
 
-    syscall_lab_signal_saved_mask_set(current_mask);
+    ks_signal_saved_mask_set(current_mask);
     restorer = action->restorer;
     if (restorer == 0U)
-        restorer = syscall_lab_sigret_page();
+        restorer = ks_sigret_page();
     if (restorer == 0U)
         goto fail;
 
     sa_mask = action->mask &
               ~((1ULL << (SIGKILL - 1)) | (1ULL << (SIGSTOP - 1)));
-    syscall_lab_signal_mask_set(current_mask | bit | sa_mask);
+    ks_signal_mask_set(current_mask | bit | sa_mask);
 
 #if ARCH_X86_64
     {
@@ -466,7 +466,7 @@ void deliver_pending_signals(task_t *t, trap_frame_t *frame)
         uint64_t frame_addr;
         uint64_t ret_addr = restorer;
 
-        if ((action->flags & SYSCALL_LAB_SA_RESTART) != 0U &&
+        if ((action->flags & KS_SA_RESTART) != 0U &&
             (int64_t)frame->rax == -EINTR &&
             state->restart_rip != 0U) {
             saved.rip = state->restart_rip;
@@ -495,7 +495,7 @@ void deliver_pending_signals(task_t *t, trap_frame_t *frame)
 
 fail:
     state->pending |= bit;
-    syscall_lab_signal_mask_set(current_mask);
+    ks_signal_mask_set(current_mask);
 }
 
 void signal_deliver_from_trap(void *frame_ptr)
@@ -505,7 +505,7 @@ void signal_deliver_from_trap(void *frame_ptr)
 
 void sigaction_handler(uint64_t regs[6], task_t *current)
 {
-    struct syscall_host_signal_state *state = syscall_lab_signal_state();
+    struct ks_host_signal_state *state = ks_signal_state();
     struct kernel_sigaction act;
     struct kernel_sigaction old;
     int sig = (int)regs[0];
@@ -519,7 +519,7 @@ void sigaction_handler(uint64_t regs[6], task_t *current)
         regs[0] = (uint64_t)(int64_t)-EINVAL;
         return;
     }
-    if (sig < 1 || sig > (int)SYSCALL_LAB_NSIG ||
+    if (sig < 1 || sig > (int)KS_NSIG ||
         sig == SIGKILL || sig == SIGSTOP) {
         regs[0] = (uint64_t)(int64_t)-EINVAL;
         return;
@@ -554,7 +554,7 @@ void sigaction_handler(uint64_t regs[6], task_t *current)
 
 void sigprocmask_handler(uint64_t regs[6], task_t *current)
 {
-    struct syscall_host_signal_state *state = syscall_lab_signal_state();
+    struct ks_host_signal_state *state = ks_signal_state();
     uint64_t set = 0U;
     uint64_t old;
     uint64_t current_mask;
@@ -569,7 +569,7 @@ void sigprocmask_handler(uint64_t regs[6], task_t *current)
         regs[0] = (uint64_t)(int64_t)-EINVAL;
         return;
     }
-    current_mask = syscall_lab_signal_mask_get();
+    current_mask = ks_signal_mask_get();
     if (regs[2] != 0U) {
         old = current_mask;
         if (copy_to_user_bytes(&old, (void *)(uintptr_t)regs[2],
@@ -595,7 +595,7 @@ void sigprocmask_handler(uint64_t regs[6], task_t *current)
             regs[0] = (uint64_t)(int64_t)-EINVAL;
             return;
         }
-        syscall_lab_signal_mask_set(current_mask);
+        ks_signal_mask_set(current_mask);
     }
     regs[0] = 0;
 }
@@ -608,7 +608,7 @@ void sigaltstack_handler(uint64_t regs[6], task_t *current)
 
 void sigpending_handler(uint64_t regs[6], task_t *current)
 {
-    struct syscall_host_signal_state *state = syscall_lab_signal_state();
+    struct ks_host_signal_state *state = ks_signal_state();
     uint64_t pending;
 
     (void)current;
@@ -622,10 +622,10 @@ void sigpending_handler(uint64_t regs[6], task_t *current)
                                           : -EFAULT);
         return;
     }
-    pending = state->pending & syscall_lab_signal_mask_get();
-    for (int i = 0; i < (int)SYSCALL_LAB_NSIG; i++) {
+    pending = state->pending & ks_signal_mask_get();
+    for (int i = 0; i < (int)KS_NSIG; i++) {
         if (state->pending_tid[i] != 0U &&
-            state->pending_tid[i] != (uint64_t)syscall_lab_current_tid())
+            state->pending_tid[i] != (uint64_t)ks_current_tid())
             pending &= ~(1ULL << (uint32_t)i);
     }
     if (copy_to_user_bytes(&pending, (void *)(uintptr_t)regs[0],
@@ -638,7 +638,7 @@ void sigpending_handler(uint64_t regs[6], task_t *current)
 
 void sigreturn_handler(uint64_t regs[6], task_t *current, trap_frame_t *frame)
 {
-    struct syscall_host_signal_state *state = syscall_lab_signal_state();
+    struct ks_host_signal_state *state = ks_signal_state();
     trap_frame_t saved;
 
     (void)current;
@@ -657,7 +657,7 @@ void sigreturn_handler(uint64_t regs[6], task_t *current, trap_frame_t *frame)
     }
     *frame = saved;
     state->frame_sp = 0U;
-    syscall_lab_signal_mask_set(syscall_lab_signal_saved_mask_get());
+    ks_signal_mask_set(ks_signal_saved_mask_get());
     regs[0] = frame->rax;
 }
 
@@ -668,11 +668,11 @@ void kill_handler(uint64_t regs[6], task_t *current)
     int64_t rc;
 
     (void)current;
-    if (sig < 0 || sig > (int)SYSCALL_LAB_NSIG) {
+    if (sig < 0 || sig > (int)KS_NSIG) {
         regs[0] = (uint64_t)(int64_t)-EINVAL;
         return;
     }
-    rc = syscall_lab_send_signal(pid, 0, sig);
+    rc = ks_send_signal(pid, 0, sig);
     regs[0] = (uint64_t)rc;
 }
 
@@ -682,11 +682,11 @@ void tkill_handler(uint64_t regs[6])
     int sig = (int)regs[1];
     int64_t rc;
 
-    if (sig < 0 || sig > (int)SYSCALL_LAB_NSIG) {
+    if (sig < 0 || sig > (int)KS_NSIG) {
         regs[0] = (uint64_t)(int64_t)-EINVAL;
         return;
     }
-    rc = syscall_lab_send_signal(0, tid, sig);
+    rc = ks_send_signal(0, tid, sig);
     regs[0] = (uint64_t)rc;
 }
 
@@ -697,11 +697,11 @@ void tgkill_handler(uint64_t regs[6])
     int sig = (int)regs[2];
     int64_t rc;
 
-    if (sig < 0 || sig > (int)SYSCALL_LAB_NSIG) {
+    if (sig < 0 || sig > (int)KS_NSIG) {
         regs[0] = (uint64_t)(int64_t)-EINVAL;
         return;
     }
-    rc = syscall_lab_send_signal(tgid, tid, sig);
+    rc = ks_send_signal(tgid, tid, sig);
     regs[0] = (uint64_t)rc;
 }
 
@@ -728,10 +728,10 @@ void syscall_groups_handler(uint64_t syscall_num, uint64_t regs[6], task_t *task
 static bool hostcore_rlimit_valid(int resource)
 {
     return resource >= 0 &&
-           resource < (int)SYSCALL_LAB_RLIMIT_COUNT;
+           resource < (int)KS_RLIMIT_COUNT;
 }
 
-static int hostcore_rlimit_apply(struct syscall_host_task_policy *policy,
+static int hostcore_rlimit_apply(struct ks_host_task_policy *policy,
                                  int resource,
                                  const struct kernel_rlimit *newlim)
 {
@@ -742,7 +742,7 @@ static int hostcore_rlimit_apply(struct syscall_host_task_policy *policy,
     if (resource == HOST_RLIMIT_NOFILE &&
         newlim->rlim_max > HOST_RLIMIT_NOFILE_HARD_MAX)
         return -EPERM;
-    if (syscall_lab_current_euid() != 0U &&
+    if (ks_current_euid() != 0U &&
         newlim->rlim_max > policy->rlimits[resource].max)
         return -EPERM;
     policy->rlimits[resource].cur = newlim->rlim_cur;
@@ -753,7 +753,7 @@ static int hostcore_rlimit_apply(struct syscall_host_task_policy *policy,
 void syscall_rlimit_handler(uint64_t syscall_num, uint64_t regs[6],
                             task_t *task)
 {
-    struct syscall_host_task_policy *policy = syscall_lab_task_policy();
+    struct ks_host_task_policy *policy = ks_task_policy();
     struct kernel_rlimit rl;
 
     (void)task;
@@ -804,7 +804,7 @@ void syscall_rlimit_handler(uint64_t syscall_num, uint64_t regs[6],
         uint64_t oldp = regs[3];
         int64_t rc;
 
-        if (pid != 0 && (uint32_t)pid != syscall_lab_current_pid()) {
+        if (pid != 0 && (uint32_t)pid != ks_current_pid()) {
             regs[0] = (uint64_t)(int64_t)-ESRCH;
             return;
         }
@@ -839,7 +839,7 @@ void syscall_rlimit_handler(uint64_t syscall_num, uint64_t regs[6],
 
 void syscall_umask_handler(uint64_t regs[6], task_t *task)
 {
-    struct syscall_host_task_policy *policy = syscall_lab_task_policy();
+    struct ks_host_task_policy *policy = ks_task_policy();
     uint32_t old;
 
     (void)task;
@@ -854,7 +854,7 @@ void syscall_umask_handler(uint64_t regs[6], task_t *task)
 
 void syscall_prctl_handler(uint64_t regs[6], task_t *task)
 {
-    struct syscall_host_task_policy *policy = syscall_lab_task_policy();
+    struct ks_host_task_policy *policy = ks_task_policy();
     int option = (int)(int32_t)regs[0];
     uint64_t arg2 = regs[1];
 
@@ -866,7 +866,7 @@ void syscall_prctl_handler(uint64_t regs[6], task_t *task)
     switch (option) {
     case HOST_PR_SET_PDEATHSIG:
         if ((int)(int32_t)arg2 < 0 ||
-            (int)(int32_t)arg2 > (int)SYSCALL_LAB_NSIG) {
+            (int)(int32_t)arg2 > (int)KS_NSIG) {
             regs[0] = (uint64_t)(int64_t)-EINVAL;
             return;
         }
@@ -897,7 +897,7 @@ void syscall_prctl_handler(uint64_t regs[6], task_t *task)
         regs[0] = 0U;
         return;
     case HOST_PR_SET_NAME: {
-        char name[SYSCALL_LAB_TASK_NAME_LEN];
+        char name[KS_TASK_NAME_LEN];
 
         memset(name, 0, sizeof(name));
         if (copy_string_from_user((const char *)(uintptr_t)arg2, name,
@@ -911,7 +911,7 @@ void syscall_prctl_handler(uint64_t regs[6], task_t *task)
         return;
     }
     case HOST_PR_GET_NAME: {
-        char name[SYSCALL_LAB_TASK_NAME_LEN];
+        char name[KS_TASK_NAME_LEN];
 
         if (arg2 == 0U) {
             regs[0] = (uint64_t)(int64_t)-EFAULT;
@@ -959,7 +959,7 @@ void syscall_get_robust_list_handler(uint64_t regs[6], task_t *task)
 
 void syscall_times_handler(uint64_t regs[6], task_t *task)
 {
-    struct syscall_host_task_policy *policy = syscall_lab_task_policy();
+    struct ks_host_task_policy *policy = ks_task_policy();
     uint64_t now;
     uint64_t utime_ns = 0U;
     uint64_t stime_ns = 0U;
@@ -971,8 +971,8 @@ void syscall_times_handler(uint64_t regs[6], task_t *task)
         host_core_enosys(regs);
         return;
     }
-    now = syscall_lab_monotonic_ns();
-    syscall_lab_current_cpu_times(&utime_ns, &stime_ns);
+    now = ks_monotonic_ns();
+    ks_current_cpu_times(&utime_ns, &stime_ns);
     wall_ns = now > policy->start_time_ns
                   ? now - policy->start_time_ns
                   : 0U;
@@ -998,4 +998,4 @@ void syscall_personality_handler(uint64_t regs[6], task_t *task)
     (void)task;
     host_core_enosys(regs);
 }
-#endif /* !SYSCALL_LAB_ENABLE_NATIVE_TASK */
+#endif /* !KS_ENABLE_NATIVE_TASK */

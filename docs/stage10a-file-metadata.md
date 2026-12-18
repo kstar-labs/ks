@@ -8,7 +8,7 @@
 
 ## 新增 host ops
 
-`syscall_host.h` 的 `struct syscall_host_file_ops` 新增 11 个函数指针：
+`ks_host.h` 的 `struct ks_host_file_ops` 新增 11 个函数指针：
 
 ```c
 int64_t (*readlinkat)(int dirfd, const char *path, char *buf, uint64_t len);
@@ -19,9 +19,9 @@ int64_t (*chownat)(int dirfd, const char *path, uint32_t uid,
                    uint32_t gid, int flags);
 int64_t (*fchown)(int fd, uint32_t uid, uint32_t gid);
 int64_t (*utimensat)(int dirfd, const char *path,
-                     const struct syscall_host_timespec *times, int flags);
-int64_t (*statfs)(const char *path, struct syscall_host_statfs *out);
-int64_t (*fstatfs)(int fd, struct syscall_host_statfs *out);
+                     const struct ks_host_timespec *times, int flags);
+int64_t (*statfs)(const char *path, struct ks_host_statfs *out);
+int64_t (*fstatfs)(int fd, struct ks_host_statfs *out);
 int64_t (*linkat)(int olddirfd, const char *oldpath, int newdirfd,
                   const char *newpath, int flags);
 int64_t (*symlinkat)(const char *target, int newdirfd,
@@ -30,8 +30,8 @@ int64_t (*symlinkat)(const char *target, int newdirfd,
 
 同时新增两个 host 公共结构：
 
-- `struct syscall_host_timespec`：`utimensat` 的 64 位 timespec；
-- `struct syscall_host_statfs`：与 x86_64/asm-generic `struct statfs`
+- `struct ks_host_timespec`：`utimensat` 的 64 位 timespec；
+- `struct ks_host_statfs`：与 x86_64/asm-generic `struct statfs`
   对齐的 120 字节结果，库转换为用户 ABI。
 
 file ops 从 27 个增加到 38 个；全部 host ops 从 95 个增加到 106 个。

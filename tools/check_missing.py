@@ -7,9 +7,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 VENDOR = ROOT / "vendor" / "avatar-next"
-CONFIG = VENDOR / "kernel" / "linux" / "syscall_lab_config.h"
+CONFIG = VENDOR / "kernel" / "linux" / "ks_config.h"
 INCLUDE_RE = re.compile(r"^\s*#\s*include\s*([<\"])([^>\"]+)[>\"]")
-DEFINE_RE = re.compile(r"^\s*#\s*define\s+(SYSCALL_LAB_ENABLE_\w+)\s+(\d+)")
+DEFINE_RE = re.compile(r"^\s*#\s*define\s+(KS_ENABLE_\w+)\s+(\d+)")
 
 ARCHES = ("x86_64", "aarch64", "riscv64")
 
@@ -17,12 +17,12 @@ ARCHES = ("x86_64", "aarch64", "riscv64")
 # that subsystem. The header stays in the vendor tree; active files that still
 # include it are reported as "disabled" dependencies, not as missing headers.
 DISABLED_PREFIXES = {
-    "SYSCALL_LAB_ENABLE_NATIVE_TASK": (("kernel", "linux", "core"),),
-    "SYSCALL_LAB_ENABLE_NATIVE_FS": (("kernel", "linux", "fs"), ("kernel", "linux", "io")),
-    "SYSCALL_LAB_ENABLE_MM": (("kernel", "linux", "mm", "brk.c"),
+    "KS_ENABLE_NATIVE_TASK": (("kernel", "linux", "core"),),
+    "KS_ENABLE_NATIVE_FS": (("kernel", "linux", "fs"), ("kernel", "linux", "io")),
+    "KS_ENABLE_MM": (("kernel", "linux", "mm", "brk.c"),
                               ("kernel", "linux", "mm", "mmap.c")),
-    "SYSCALL_LAB_ENABLE_NET": (("kernel", "linux", "net"),),
-    "SYSCALL_LAB_ENABLE_EXEC": (("kernel", "linux", "exec"), ("include", "linux", "exec.h")),
+    "KS_ENABLE_NET": (("kernel", "linux", "net"),),
+    "KS_ENABLE_EXEC": (("kernel", "linux", "exec"), ("include", "linux", "exec.h")),
 }
 
 
