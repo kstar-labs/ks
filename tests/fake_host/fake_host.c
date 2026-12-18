@@ -30,6 +30,7 @@ extern int fake_platform_capture_exit(void (*fn)(void), int *status);
 
 static uint8_t g_umem[FAKE_UMEM_SIZE] __attribute__((aligned(64)));
 static struct ks_host_signal_state g_signal;
+static struct ks_host_task_policy g_task_policy = { .umask = 0022U };
 static uint64_t g_fs_base = 0x11110000ULL;
 static uint64_t g_yield_count;
 static uint64_t g_latency_calls;
@@ -256,6 +257,11 @@ static uint64_t host_signal_saved_mask_get(void)
     return g_signal.saved_blocked;
 }
 
+static struct ks_host_task_policy *host_task_policy(void)
+{
+    return &g_task_policy;
+}
+
 static void host_signal_saved_mask_set(uint64_t mask)
 {
     g_signal.saved_blocked = mask;
@@ -282,6 +288,7 @@ static const struct ks_host_task_ops g_task_ops = {
     .signal_mask_set = host_signal_mask_set,
     .signal_saved_mask_get = host_signal_saved_mask_get,
     .signal_saved_mask_set = host_signal_saved_mask_set,
+    .task_policy = host_task_policy,
 };
 
 /* ── host log/console ops ────────────────────────────────────────── */
@@ -978,7 +985,7 @@ static int64_t fake_pipe2(int fds[2], int flags)
     int rfd;
     int wfd;
 
-    if ((flags & ~(KS_O_CLOEXEC | KS_O_NONBLOCK)) != 0)
+    if ((flags & ~(KS_O_CLOEXEC | KS_O_NONBLOCK | KS_O_DIRECT)) != 0)
         return -22;
     for (int i = 0; i < FAKE_PIPE_COUNT; i++) {
         if (!g_pipes[i].used) {
@@ -1953,6 +1960,41 @@ static void test_file_io_checks(void)
     CHECK((int64_t)invoke_syscall(3, (uint64_t)fd, 0, 0, 0, 0, 0) == 0);
 }
 
+static void test_file_ops_checks(void)
+{
+    const char *path = (const char *)(g_umem + 0xF20U);
+    struct kernel_stat *st = (struct kernel_stat *)(void *)(g_umem + 0xF40U);
+    int *pipefds = (int *)(void *)(g_umem + 0xFE0U);
+    const uint64_t cwd = (uint64_t)(int64_t)KS_AT_FDCWD;
+    int64_t fd;
+
+    memcpy((char *)path, "/tmp/perm", 10U);
+    g_task_policy.umask = 0077U;
+    fd = (int64_t)invoke_syscall(257, cwd, (uint64_t)(uintptr_t)path,
+                                 KS_O_CREAT | KS_O_RDWR | KS_O_TRUNC,
+                                 0666U, 0, 0);
+    CHECK(fd >= 3);
+    memset(st, 0, sizeof(*st));
+    CHECK((int64_t)invoke_syscall(5, (uint64_t)fd,
+                                  (uint64_t)(uintptr_t)st, 0, 0, 0, 0) == 0);
+    CHECK((st->st_mode & 07777U) == 0600U);
+    g_task_policy.umask = 0022U;
+    CHECK((int64_t)invoke_syscall(3, (uint64_t)fd, 0, 0, 0, 0, 0) == 0);
+
+    CHECK((int64_t)invoke_syscall(292, 1U, 1U, 0U, 0, 0, 0) == -EINVAL);
+    CHECK((int64_t)invoke_syscall(292, 1U, 2U, 0x100U, 0, 0, 0) == -EINVAL);
+
+    CHECK((int64_t)invoke_syscall(293, (uint64_t)(uintptr_t)pipefds,
+                                  KS_O_DIRECTORY, 0, 0, 0, 0) == -EINVAL);
+    CHECK((int64_t)invoke_syscall(293, (uint64_t)(uintptr_t)pipefds,
+                                  KS_O_DIRECT, 0, 0, 0, 0) == 0);
+    CHECK(((((int64_t)invoke_syscall(72, (uint64_t)pipefds[0],
+                                     KS_F_GETFL, 0U, 0, 0, 0)) &
+             KS_O_DIRECT) != 0));
+    CHECK((int64_t)invoke_syscall(3, (uint64_t)pipefds[0], 0, 0, 0, 0, 0) == 0);
+    CHECK((int64_t)invoke_syscall(3, (uint64_t)pipefds[1], 0, 0, 0, 0, 0) == 0);
+}
+
 static void test_file_metadata(void)
 {
     const char *meta = (const char *)(g_umem + 0x900U);
@@ -2619,6 +2661,7 @@ static int run_smoke(void)
     test_errors_and_ports();
     test_filesystem();
     test_file_io_checks();
+    test_file_ops_checks();
     test_file_metadata();
     test_pipe_poll_iovec();
     test_eventfd();
