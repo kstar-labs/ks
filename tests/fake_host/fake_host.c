@@ -1005,6 +1005,27 @@ static int64_t fake_getdents64(int fd, void *kbuf, uint64_t count)
     return (int64_t)used;
 }
 
+static int64_t fake_getcwd(char *buf, uint64_t size)
+{
+    if (size < 2U)
+        return -34; /* ERANGE */
+    buf[0] = '/';
+    buf[1] = '\0';
+    return 2;
+}
+
+static int64_t fake_mkdirat(int dirfd, const char *path, int mode)
+{
+    (void)dirfd;
+    if (path == NULL)
+        return -2;
+    if (fake_find_file(path) >= 0)
+        return -17; /* EEXIST */
+    if (fake_alloc_file(path, true, false, (uint32_t)mode) == NULL)
+        return -28; /* ENOSPC */
+    return 0;
+}
+
 static int64_t fake_pipe2(int fds[2], int flags)
 {
     int pipe_index = -1;
@@ -1553,6 +1574,8 @@ static int64_t fake_symlinkat(const char *target, int newdirfd,
 static const struct ks_host_file_ops g_file_ops = {
     .openat = fake_openat,
     .close = fake_close,
+    .getcwd = fake_getcwd,
+    .mkdirat = fake_mkdirat,
     .read = fake_read,
     .write = fake_write,
     .lseek = fake_lseek,
@@ -2097,6 +2120,35 @@ static void test_file_stat_checks(void)
     CHECK((int64_t)invoke_syscall(3, (uint64_t)fd_ro, 0, 0, 0, 0, 0) == 0);
     CHECK((int64_t)invoke_syscall(3, (uint64_t)fd, 0, 0, 0, 0, 0) == 0);
     CHECK((int64_t)invoke_syscall(3, (uint64_t)dirfd, 0, 0, 0, 0, 0) == 0);
+}
+
+static void test_dir_checks(void)
+{
+    char *cwtbuf = (char *)(g_umem + 0xE00U);
+    const char *path = (const char *)(g_umem + 0xE40U);
+    struct kernel_stat *st = (struct kernel_stat *)(void *)(g_umem + 0xE60U);
+    const uint64_t cwd = (uint64_t)(int64_t)KS_AT_FDCWD;
+
+    memcpy((char *)path, "/tmp/newdir", 12U);
+    CHECK((int64_t)invoke_syscall(79, 0, 32U, 0, 0, 0, 0) == -EFAULT);
+    CHECK((int64_t)invoke_syscall(79, (uint64_t)(uintptr_t)cwtbuf, 0U,
+                                  0, 0, 0, 0) == -EINVAL);
+    CHECK((int64_t)invoke_syscall(79, (uint64_t)(uintptr_t)cwtbuf, 32U,
+                                  0, 0, 0, 0) == 2);
+    CHECK(cwtbuf[0] == '/' && cwtbuf[1] == '\0');
+    CHECK((int64_t)invoke_syscall(79, (uint64_t)(uintptr_t)cwtbuf, 1U,
+                                  0, 0, 0, 0) == -ERANGE);
+
+    g_task_policy.umask = 0077U;
+    CHECK((int64_t)invoke_syscall(258, cwd, (uint64_t)(uintptr_t)path,
+                                  0777U, 0, 0, 0) == 0);
+    memset(st, 0, sizeof(*st));
+    CHECK((int64_t)invoke_syscall(262, cwd, (uint64_t)(uintptr_t)path,
+                                  (uint64_t)(uintptr_t)st, 0,
+                                  0, 0) == 0);
+    CHECK((st->st_mode & KS_S_IFMT) == KS_S_IFDIR);
+    CHECK((st->st_mode & 07777U) == 0700U);
+    g_task_policy.umask = 0022U;
 }
 
 static void test_file_metadata(void)
@@ -2767,6 +2819,7 @@ static int run_smoke(void)
     test_file_io_checks();
     test_file_ops_checks();
     test_file_stat_checks();
+    test_dir_checks();
     test_file_metadata();
     test_pipe_poll_iovec();
     test_eventfd();
