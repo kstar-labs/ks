@@ -48,6 +48,11 @@ struct ks_host_memory_ops {
     uint64_t (*munmap)(uint64_t addr, uint64_t len);
     uint64_t (*mprotect)(uint64_t addr, uint64_t len, int prot);
     uint64_t (*mremap)(uint64_t old_addr, uint64_t old_size, uint64_t new_size, int flags, uint64_t new_addr);
+
+    /* 库内部临时缓冲（execve 的 argv/envp 复制等）。未注册时相关操作返回
+       -ENOMEM；分配失败返回 NULL。 */
+    void *(*alloc)(uint64_t size);
+    void (*free)(void *ptr);
 };
 
 struct ks_host_system_ops {
@@ -529,6 +534,8 @@ uint64_t ks_total_pages(void);
 uint64_t ks_free_pages(void);
 uint64_t ks_page_size(void);
 uint64_t ks_sigret_page(void);
+void *ks_alloc(uint64_t size);
+void ks_free(void *ptr);
 
 /* 库内部和宿主都可使用的系统辅助函数。未注册时返回 0 / 无操作 / -ENOSYS。 */
 uint64_t ks_monotonic_ns(void);

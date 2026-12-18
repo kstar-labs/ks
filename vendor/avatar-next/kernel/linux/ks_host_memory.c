@@ -47,6 +47,19 @@ uint64_t ks_sigret_page(void)
     return 0;
 }
 
+void *ks_alloc(uint64_t size)
+{
+    if (g_memory_ops == NULL || g_memory_ops->alloc == NULL)
+        return NULL;
+    return g_memory_ops->alloc(size);
+}
+
+void ks_free(void *ptr)
+{
+    if (ptr != NULL && g_memory_ops != NULL && g_memory_ops->free != NULL)
+        g_memory_ops->free(ptr);
+}
+
 #if !KS_ENABLE_NATIVE_FS
 /* The native fs/path implementation is the other provider of these symbols. */
 int copy_string_from_user(const char *ustr, char *kbuf, int maxlen)
