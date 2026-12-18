@@ -127,6 +127,20 @@ int ks_setsid(uint32_t *sid)
     return g_task_ops->setsid(sid);
 }
 
+int ks_getgroups(uint32_t *groups, uint32_t capacity, uint32_t *count)
+{
+    if (g_task_ops == NULL || g_task_ops->getgroups == NULL)
+        return -ENOSYS;
+    return g_task_ops->getgroups(groups, capacity, count);
+}
+
+int ks_setgroups(const uint32_t *groups, uint32_t count)
+{
+    if (g_task_ops == NULL || g_task_ops->setgroups == NULL)
+        return -ENOSYS;
+    return g_task_ops->setgroups(groups, count);
+}
+
 bool ks_current_is_user_process(void)
 {
     if (g_task_ops != NULL && g_task_ops->current_is_user_process != NULL)

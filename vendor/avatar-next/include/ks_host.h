@@ -114,6 +114,7 @@ struct ks_host_signal_state {
 
 #define KS_RLIMIT_COUNT  16U
 #define KS_TASK_NAME_LEN 16U
+#define KS_TASK_GROUPS_MAX 32U
 
 struct ks_host_rlimit {
     uint64_t cur;
@@ -151,6 +152,11 @@ struct ks_host_task_ops {
     int (*getpgid)(int pid, uint32_t *pgid);
     int (*getsid)(int pid, uint32_t *sid);
     int (*setsid)(uint32_t *sid);
+
+    /* 补充组。getgroups 最多填 capacity 个组并写 *count；成功后返回 0。
+       setgroups 的权限检查（euid==0）由库保留，宿主只保存状态。 */
+    int (*getgroups)(uint32_t *groups, uint32_t capacity, uint32_t *count);
+    int (*setgroups)(const uint32_t *groups, uint32_t count);
 
     /* 当前任务所在的 Linux 用户态上下文；供 tracing 门控使用。 */
     bool (*current_is_user_process)(void);
@@ -581,6 +587,8 @@ int ks_setpgid(int pid, int pgid);
 int ks_getpgid(int pid, uint32_t *pgid);
 int ks_getsid(int pid, uint32_t *sid);
 int ks_setsid(uint32_t *sid);
+int ks_getgroups(uint32_t *groups, uint32_t capacity, uint32_t *count);
+int ks_setgroups(const uint32_t *groups, uint32_t count);
 bool ks_current_is_user_process(void);
 uint32_t ks_process_count(void);
 uint64_t ks_current_fs_base(void);
