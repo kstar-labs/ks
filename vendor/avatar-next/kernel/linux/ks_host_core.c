@@ -622,7 +622,7 @@ void deliver_pending_signals(task_t *t, trap_frame_t *frame)
     if (action->handler == SIG_DFL) {
         if (hostcore_signal_ignored_by_default(sig))
             return;
-        ks_exit_current(128 + sig);
+        ks_exit_current_signal(sig);
         return;
     }
 
@@ -788,10 +788,60 @@ void sigprocmask_handler(uint64_t regs[6], task_t *current)
     regs[0] = 0;
 }
 
+#define HOSTCORE_SS_ONSTACK 1
+#define HOSTCORE_SS_DISABLE 2
+
+struct hostcore_user_stack {
+    uint64_t ss_sp;
+    int32_t ss_flags;
+    uint32_t pad;
+    uint64_t ss_size;
+};
+
 void sigaltstack_handler(uint64_t regs[6], task_t *current)
 {
+    struct ks_host_signal_state *state = ks_signal_state();
+    struct hostcore_user_stack old;
+    struct hostcore_user_stack next;
+
     (void)current;
-    host_core_enosys(regs);
+    if (state == NULL) {
+        host_core_enosys(regs);
+        return;
+    }
+    old.ss_sp = state->altstack_sp;
+    old.ss_flags = state->altstack_size != 0U ? 0 : HOSTCORE_SS_DISABLE;
+    old.pad = 0U;
+    old.ss_size = state->altstack_size;
+
+    if (regs[1] != 0U &&
+        copy_to_user_bytes(&old, (void *)(uintptr_t)regs[1], sizeof(old)) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    if (regs[0] != 0U) {
+        if (copy_from_user_bytes((const void *)(uintptr_t)regs[0], &next,
+                                 sizeof(next)) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+        if ((next.ss_flags & HOSTCORE_SS_ONSTACK) != 0) {
+            regs[0] = (uint64_t)(int64_t)-EINVAL;
+            return;
+        }
+        if ((next.ss_flags & HOSTCORE_SS_DISABLE) != 0) {
+            state->altstack_sp = 0U;
+            state->altstack_size = 0U;
+        } else {
+            if (next.ss_sp == 0U || next.ss_size == 0U) {
+                regs[0] = (uint64_t)(int64_t)-EINVAL;
+                return;
+            }
+            state->altstack_sp = next.ss_sp;
+            state->altstack_size = next.ss_size;
+        }
+    }
+    regs[0] = 0U;
 }
 
 void sigpending_handler(uint64_t regs[6], task_t *current)

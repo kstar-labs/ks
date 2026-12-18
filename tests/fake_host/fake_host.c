@@ -29,6 +29,7 @@ extern int fake_platform_capture_exit(void (*fn)(void), int *status);
 #define FAKE_PROCESSES 7U
 
 static uint8_t g_umem[FAKE_UMEM_SIZE] __attribute__((aligned(64)));
+static struct ks_host_signal_state g_signal;
 static uint64_t g_fs_base = 0x11110000ULL;
 static uint64_t g_yield_count;
 static uint64_t g_latency_calls;
@@ -235,6 +236,31 @@ static int host_sleep_until_ns(uint64_t deadline_ns)
     return 0;
 }
 
+static struct ks_host_signal_state *host_signal_state(void)
+{
+    return &g_signal;
+}
+
+static uint64_t host_signal_mask_get(void)
+{
+    return g_signal.blocked;
+}
+
+static void host_signal_mask_set(uint64_t mask)
+{
+    g_signal.blocked = mask;
+}
+
+static uint64_t host_signal_saved_mask_get(void)
+{
+    return g_signal.saved_blocked;
+}
+
+static void host_signal_saved_mask_set(uint64_t mask)
+{
+    g_signal.saved_blocked = mask;
+}
+
 static const struct ks_host_task_ops g_task_ops = {
     .current_pid = host_current_pid,
     .current_tid = host_current_tid,
@@ -251,6 +277,11 @@ static const struct ks_host_task_ops g_task_ops = {
     .exit_current = host_exit_current,
     .yield_current = host_yield_current,
     .sleep_until_ns = host_sleep_until_ns,
+    .signal_state = host_signal_state,
+    .signal_mask_get = host_signal_mask_get,
+    .signal_mask_set = host_signal_mask_set,
+    .signal_saved_mask_get = host_signal_saved_mask_get,
+    .signal_saved_mask_set = host_signal_saved_mask_set,
 };
 
 /* ── host log/console ops ────────────────────────────────────────── */
@@ -2376,6 +2407,59 @@ static void request_exit_group(void)
     (void)invoke_syscall(231, 7, 0, 0, 0, 0, 0); /* exit_group(7) */
 }
 
+struct fake_user_stack {
+    uint64_t ss_sp;
+    int32_t ss_flags;
+    uint32_t pad;
+    uint64_t ss_size;
+};
+
+static void test_sigaltstack(void)
+{
+    struct fake_user_stack *next =
+        (struct fake_user_stack *)(void *)(g_umem + 0x7C0U);
+    struct fake_user_stack *old =
+        (struct fake_user_stack *)(void *)(g_umem + 0x7E0U);
+
+    old->ss_sp = 0xA5A5A5A5A5A5A5A5ULL;
+    old->ss_flags = -1;
+    old->ss_size = 0xA5A5A5A5A5A5A5A5ULL;
+    CHECK((int64_t)invoke_syscall(131, 0U,
+                                  (uint64_t)(uintptr_t)old, 0, 0, 0, 0) == 0);
+    CHECK(old->ss_sp == 0U && old->ss_flags == 2 && old->ss_size == 0U);
+
+    next->ss_sp = 0x70000000ULL;
+    next->ss_flags = 0;
+    next->pad = 0U;
+    next->ss_size = 0x10000ULL;
+    CHECK((int64_t)invoke_syscall(131, (uint64_t)(uintptr_t)next,
+                                  (uint64_t)(uintptr_t)old, 0, 0, 0, 0) == 0);
+    CHECK(old->ss_flags == 2);
+    CHECK((int64_t)invoke_syscall(131, 0U,
+                                  (uint64_t)(uintptr_t)old, 0, 0, 0, 0) == 0);
+    CHECK(old->ss_sp == 0x70000000ULL && old->ss_flags == 0 &&
+          old->ss_size == 0x10000ULL);
+
+    next->ss_flags = 1; /* SS_ONSTACK */
+    CHECK((int64_t)invoke_syscall(131, (uint64_t)(uintptr_t)next, 0,
+                                  0, 0, 0, 0) == -22);
+
+    next->ss_flags = 2; /* SS_DISABLE */
+    CHECK((int64_t)invoke_syscall(131, (uint64_t)(uintptr_t)next, 0,
+                                  0, 0, 0, 0) == 0);
+    CHECK((int64_t)invoke_syscall(131, 0U,
+                                  (uint64_t)(uintptr_t)old, 0, 0, 0, 0) == 0);
+    CHECK(old->ss_sp == 0U && old->ss_flags == 2 && old->ss_size == 0U);
+
+    next->ss_flags = 0;
+    next->ss_sp = 0U;
+    next->ss_size = 0x10000ULL;
+    CHECK((int64_t)invoke_syscall(131, (uint64_t)(uintptr_t)next, 0,
+                                  0, 0, 0, 0) == -22);
+    CHECK((int64_t)invoke_syscall(131, 0U, bad_user_addr(),
+                                  0, 0, 0, 0) == -14);
+}
+
 static void test_exit(void)
 {
     int status = -1;
@@ -2407,6 +2491,7 @@ static int run_smoke(void)
     test_epoll();
     test_ioctl();
     test_sleep();
+    test_sigaltstack();
     test_exit();
 
     fake_platform_printf("fake host smoke: %s (%d checks, %d failures)\n",

@@ -185,6 +185,15 @@ void ks_exit_current(int status)
         g_task_ops->exit_current(status);
 }
 
+void ks_exit_current_signal(int sig)
+{
+    if (g_task_ops != NULL && g_task_ops->exit_current_signal != NULL) {
+        g_task_ops->exit_current_signal(sig);
+        return;
+    }
+    ks_exit_current(128 + sig);
+}
+
 int ks_yield_current(void)
 {
     if (g_task_ops == NULL || g_task_ops->yield_current == NULL)

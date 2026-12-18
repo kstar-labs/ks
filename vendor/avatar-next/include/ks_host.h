@@ -106,6 +106,8 @@ struct ks_host_signal_state {
     uint64_t pending_tid[KS_NSIG];
     uint64_t blocked;
     uint64_t saved_blocked;
+    uint64_t altstack_sp;
+    uint64_t altstack_size;
     uint64_t frame_sp;
     /* Library-maintained syscall restart info for SA_RESTART. */
     uint64_t restart_syscall_nr;
@@ -175,6 +177,10 @@ struct ks_host_task_ops {
 
     /* 退出当前任务。宿主必须实现且不能返回；返回会让库无法返回用户态。 */
     void (*exit_current)(int status);
+
+    /* 被默认信号动作终止时退出当前任务。未实现时库退回
+       exit_current(128 + sig)，但父进程 wait 无法看到 exit_signal。 */
+    void (*exit_current_signal)(int sig);
 
     /* 让出当前 CPU。成功返回 0，不支持返回负 errno。 */
     int (*yield_current)(void);
@@ -604,6 +610,7 @@ uint64_t ks_current_fs_base(void);
 int ks_set_current_fs_base(uint64_t fs_base);
 void ks_current_cpu_times(uint64_t *utime_ns, uint64_t *stime_ns);
 void ks_exit_current(int status);
+void ks_exit_current_signal(int sig);
 int ks_yield_current(void);
 int ks_sleep_until_ns(uint64_t deadline_ns);
 int ks_clone_current(uint64_t flags, uint64_t child_stack,
