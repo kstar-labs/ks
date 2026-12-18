@@ -45,7 +45,9 @@ void exit_handler(uint64_t regs[6])
 
 void exit_group_handler(uint64_t regs[6])
 {
-    sys_exit((int)regs[0]);
+    ks_exit_group_current((int)regs[0]);
+    for (;;) {
+    }
 }
 
 void wait_handler(uint64_t regs[6], task_t *me)
@@ -53,19 +55,22 @@ void wait_handler(uint64_t regs[6], task_t *me)
     uint64_t utime_ns = 0;
     uint64_t stime_ns = 0;
     int exit_code = 0;
+    int exit_signal = 0;
     int64_t rc;
     int wait_pid = (int)(int32_t)regs[0];
     int options = (int)regs[2];
 
     (void)me;
-    rc = ks_wait_child(wait_pid, options, &exit_code,
-                                &utime_ns, &stime_ns);
+    rc = ks_wait_child(wait_pid, options, &exit_code, &exit_signal,
+                       &utime_ns, &stime_ns);
     if (rc <= 0) {
         regs[0] = (uint64_t)rc;
         return;
     }
     if (regs[1] != 0U) {
-        int status = (exit_code & 0xFF) << 8;
+        int status = exit_signal != 0
+                         ? (exit_signal & 0x7F)
+                         : ((exit_code & 0xFF) << 8);
 
         if (copy_to_user_bytes(&status, (void *)(uintptr_t)regs[1],
                                sizeof(status)) < 0) {
@@ -180,11 +185,11 @@ void proc_ids_handler(uint64_t syscall_num, uint64_t regs[6], task_t *current)
     switch (syscall_num) {
     case LINUX_SYS_SET_TID_ADDR:
         /*
-           Store of clear_child_tid is tied to futex/task exit; the host port
-           currently only has to return the TID. Full futex wake remains a
-           later task-policy port.
+           The host stores clear_child_tid and performs the futex wake when
+           the task exits. The library only preserves the Linux return value:
+           the current TID.
         */
-        regs[0] = (uint64_t)ks_current_tid();
+        regs[0] = (uint64_t)ks_set_tid_address(regs[0]);
         break;
     case LINUX_SYS_GETTID:
         regs[0] = (uint64_t)ks_current_tid();

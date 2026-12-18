@@ -160,12 +160,32 @@ int ks_clone_current(uint64_t flags, uint64_t child_stack,
 }
 
 int ks_wait_child(int pid, int options, int *exit_code,
-                           uint64_t *utime_ns, uint64_t *stime_ns)
+                  int *exit_signal, uint64_t *utime_ns,
+                  uint64_t *stime_ns)
 {
     if (g_task_ops == NULL || g_task_ops->wait_child == NULL)
         return -ENOSYS;
-    return g_task_ops->wait_child(pid, options, exit_code, utime_ns,
-                                  stime_ns);
+    return g_task_ops->wait_child(pid, options, exit_code, exit_signal,
+                                  utime_ns, stime_ns);
+}
+
+uint32_t ks_set_tid_address(uint64_t uaddr)
+{
+    if (g_task_ops == NULL || g_task_ops->set_tid_address == NULL)
+        return ks_current_tid();
+    return g_task_ops->set_tid_address(uaddr);
+}
+
+void ks_exit_group_current(int status)
+{
+    if (g_task_ops != NULL && g_task_ops->exit_group_current != NULL) {
+        g_task_ops->exit_group_current(status);
+        for (;;) {
+        }
+    }
+    ks_exit_current(status);
+    for (;;) {
+    }
 }
 
 int ks_exec_current(const char *path, char *const argv[],

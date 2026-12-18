@@ -167,8 +167,19 @@ struct ks_host_task_ops {
                          uint64_t child_tidptr, void *frame);
 
     /* 等待并回收一个子进程。返回子 PID；WNOHANG 无结果返回 0；失败负 errno。
-       exit_code 是原始退出码，utime/stime 为子进程 CPU 时间（纳秒，可为 NULL）。 */
-    int (*wait_child)(int pid, int options, int *exit_code, uint64_t *utime_ns, uint64_t *stime_ns);
+       exit_code 是原始退出码；exit_signal 非 0 表示子进程被该信号终止；
+       utime/stime 为子进程 CPU 时间（纳秒，可为 NULL）。 */
+    int (*wait_child)(int pid, int options, int *exit_code,
+                      int *exit_signal, uint64_t *utime_ns,
+                      uint64_t *stime_ns);
+
+    /* Linux set_tid_address(2)：记录当前任务的 clear_child_tid 并在任务退出
+       时清零、唤醒等待者；返回当前 TID。 */
+    uint32_t (*set_tid_address)(uint64_t uaddr);
+
+    /* exit_group(2)：终止当前线程组并回收；与 exit_current 不同，它必须让
+       线程组内所有任务退出。宿主不实现时库退回 exit_current。 */
+    void (*exit_group_current)(int status);
 
     /* 用宿主文件系统加载并替换当前进程映像；成功时改写 trap frame 并以 0
        返回，失败返回负 errno 且保持当前进程不变。argv/envp 是内核地址。 */
@@ -553,7 +564,11 @@ int ks_sleep_until_ns(uint64_t deadline_ns);
 int ks_clone_current(uint64_t flags, uint64_t child_stack,
                      uint64_t parent_tidptr, uint64_t tls,
                      uint64_t child_tidptr, void *frame);
-int ks_wait_child(int pid, int options, int *exit_code, uint64_t *utime_ns, uint64_t *stime_ns);
+int ks_wait_child(int pid, int options, int *exit_code,
+                  int *exit_signal, uint64_t *utime_ns,
+                  uint64_t *stime_ns);
+uint32_t ks_set_tid_address(uint64_t uaddr);
+void ks_exit_group_current(int status);
 int ks_exec_current(const char *path, char *const argv[], char *const envp[], void *frame);
 struct ks_host_signal_state *ks_signal_state(void);
 int ks_send_signal(int pid, int tid, int sig);
