@@ -35,6 +35,20 @@ static struct ks_host_task_policy g_task_policy = {
     .umask = 0022U,
 };
 static uint64_t g_fs_base = 0x11110000ULL;
+static int g_futex_wait_calls;
+static int g_futex_wake_calls;
+static uint64_t g_futex_last_uaddr;
+static uint32_t g_futex_last_expected;
+static uint64_t g_futex_last_deadline;
+static int g_futex_waiting;
+static int g_mount_calls;
+static int g_umount_calls;
+static char g_mount_source[64];
+static char g_mount_target[64];
+static char g_mount_fstype[32];
+static uint64_t g_mount_flags;
+static char g_umount_target[64];
+static int g_umount_flags;
 static bool g_poll_expect_unblocked;
 static bool g_poll_saw_unblocked;
 static uint64_t g_yield_count;
@@ -272,6 +286,73 @@ static void host_signal_saved_mask_set(uint64_t mask)
     g_signal.saved_blocked = mask;
 }
 
+static int fake_futex_wait(uint64_t uaddr, uint32_t expected,
+                           uint64_t deadline_ns)
+{
+    uint32_t value;
+
+    if (uaddr < (uint64_t)(uintptr_t)g_umem ||
+        uaddr + sizeof(value) > (uint64_t)(uintptr_t)(g_umem + FAKE_UMEM_SIZE))
+        return -14;
+    memcpy(&value, (const void *)(uintptr_t)uaddr, sizeof(value));
+    g_futex_wait_calls++;
+    g_futex_last_uaddr = uaddr;
+    g_futex_last_expected = expected;
+    g_futex_last_deadline = deadline_ns;
+    if (value != expected)
+        return -11;
+    g_futex_waiting++;
+    return 0;
+}
+
+static int fake_futex_wake(uint64_t uaddr, int count)
+{
+    int n;
+
+    g_futex_wake_calls++;
+    g_futex_last_uaddr = uaddr;
+    if (count <= 0 || g_futex_waiting == 0)
+        return 0;
+    n = count < g_futex_waiting ? count : g_futex_waiting;
+    g_futex_waiting -= n;
+    return n;
+}
+
+static int64_t fake_mount(const char *source, const char *target,
+                          const char *fstype, uint64_t flags)
+{
+    size_t i;
+
+    g_mount_calls++;
+    g_mount_flags = flags;
+    for (i = 0U; source != NULL && source[i] != '\0' &&
+                i + 1U < sizeof(g_mount_source); i++)
+        g_mount_source[i] = source[i];
+    g_mount_source[i] = '\0';
+    for (i = 0U; target != NULL && target[i] != '\0' &&
+                i + 1U < sizeof(g_mount_target); i++)
+        g_mount_target[i] = target[i];
+    g_mount_target[i] = '\0';
+    for (i = 0U; fstype != NULL && fstype[i] != '\0' &&
+                i + 1U < sizeof(g_mount_fstype); i++)
+        g_mount_fstype[i] = fstype[i];
+    g_mount_fstype[i] = '\0';
+    return 0;
+}
+
+static int64_t fake_umount2(const char *target, int flags)
+{
+    size_t i;
+
+    g_umount_calls++;
+    g_umount_flags = flags;
+    for (i = 0U; target != NULL && target[i] != '\0' &&
+                i + 1U < sizeof(g_umount_target); i++)
+        g_umount_target[i] = target[i];
+    g_umount_target[i] = '\0';
+    return 0;
+}
+
 static const struct ks_host_task_ops g_task_ops = {
     .current_pid = host_current_pid,
     .current_tid = host_current_tid,
@@ -294,6 +375,8 @@ static const struct ks_host_task_ops g_task_ops = {
     .signal_saved_mask_get = host_signal_saved_mask_get,
     .signal_saved_mask_set = host_signal_saved_mask_set,
     .task_policy = host_task_policy,
+    .futex_wait = fake_futex_wait,
+    .futex_wake = fake_futex_wake,
 };
 
 /* ── host log/console ops ────────────────────────────────────────── */
@@ -1620,6 +1703,8 @@ static const struct ks_host_file_ops g_file_ops = {
     .fstatfs = fake_fstatfs,
     .linkat = fake_linkat,
     .symlinkat = fake_symlinkat,
+    .mount = fake_mount,
+    .umount2 = fake_umount2,
 };
 
 /* ── syscall driver helpers ──────────────────────────────────────── */
@@ -1799,7 +1884,7 @@ static void test_errors_and_ports(void)
     CHECK((uint32_t)invoke_syscall(39, 0, 0, 0, 0, 0, 0) == FAKE_PID);
     CHECK(g_latency_calls > latency_before);
 
-    CHECK((int64_t)invoke_syscall(202, 0, 0, 0, 0, 0, 0) == -ENOSYS); /* futex */
+    CHECK((int64_t)invoke_syscall(202, 0, 99, 0, 0, 0, 0) == -ENOSYS); /* unsupported futex op */
 
     log_before = g_log_calls;
     CHECK((int64_t)invoke_syscall(9999, 0, 0, 0, 0, 0, 0) == -ENOSYS);
@@ -2721,6 +2806,62 @@ static void test_io_signal_mask(void)
     g_signal.blocked = saved_blocked;
 }
 
+static void test_futex(void)
+{
+    uint32_t *word = (uint32_t *)(void *)(g_umem + 0x300U);
+    uint32_t *expect = (uint32_t *)(void *)(g_umem + 0x310U);
+
+    *word = 7U;
+    *expect = 8U;
+    CHECK((int64_t)invoke_syscall(202, (uint64_t)(uintptr_t)word, 0U,
+                                  *expect, 0U, 0, 0) == -11);
+    CHECK(g_futex_wait_calls == 1);
+    *expect = 7U;
+    CHECK((int64_t)invoke_syscall(202, (uint64_t)(uintptr_t)word, 0U,
+                                  *expect, 0U, 0, 0) == 0);
+    CHECK((int64_t)invoke_syscall(202, (uint64_t)(uintptr_t)word, 1U,
+                                  1U, 0U, 0, 0) == 1);
+    CHECK(g_futex_wait_calls == 2);
+    CHECK(g_futex_wake_calls == 1);
+    CHECK(g_futex_last_uaddr == (uint64_t)(uintptr_t)word);
+    CHECK((int64_t)invoke_syscall(202, (uint64_t)(uintptr_t)word, 1U,
+                                  1U, 0U, 0, 0) == 0);
+    CHECK((int64_t)invoke_syscall(202, (uint64_t)(uintptr_t)word, 6U,
+                                  0U, 0U, 0, 0) == -95); /* ENOTSUP */
+    CHECK((int64_t)invoke_syscall(202, (uint64_t)(uintptr_t)word, 0U,
+                                  7U, (uint64_t)(uintptr_t)expect,
+                                  0, 0) == 0);
+    CHECK(g_futex_last_deadline != UINT64_MAX);
+}
+
+static void test_mount(void)
+{
+    static const char source[] = "/test.img";
+    static const char target[] = "/mnt";
+    static const char fstype[] = "ext4";
+    char *usrc = (char *)(g_umem + 0xA00U);
+    char *udst = (char *)(g_umem + 0xA40U);
+    char *utype = (char *)(g_umem + 0xA80U);
+
+    memcpy(usrc, source, sizeof(source));
+    memcpy(udst, target, sizeof(target));
+    memcpy(utype, fstype, sizeof(fstype));
+    CHECK((int64_t)invoke_syscall(165, (uint64_t)(uintptr_t)usrc,
+                                  (uint64_t)(uintptr_t)udst,
+                                  (uint64_t)(uintptr_t)utype,
+                                  KS_MS_RDONLY, 0, 0) == 0);
+    CHECK(g_mount_calls == 1);
+    CHECK(g_mount_flags == KS_MS_RDONLY);
+    CHECK(bytes_equal(g_mount_source, source, sizeof(source)));
+    CHECK(bytes_equal(g_mount_target, target, sizeof(target)));
+    CHECK(bytes_equal(g_mount_fstype, fstype, sizeof(fstype)));
+    CHECK((int64_t)invoke_syscall(166, (uint64_t)(uintptr_t)udst,
+                                  0, 0, 0, 0, 0) == 0);
+    CHECK(g_umount_calls == 1);
+    CHECK(g_umount_flags == 0);
+    CHECK(bytes_equal(g_umount_target, target, sizeof(target)));
+}
+
 static void test_ioctl(void)
 {
     struct ks_host_termios *t =
@@ -2952,6 +3093,8 @@ static int run_smoke(void)
     test_eventfd();
     test_epoll();
     test_io_signal_mask();
+    test_futex();
+    test_mount();
     test_ioctl();
     test_sleep();
     test_sigaltstack();
