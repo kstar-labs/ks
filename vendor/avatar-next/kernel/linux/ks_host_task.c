@@ -282,6 +282,15 @@ struct ks_host_task_policy *ks_task_policy(void)
     return g_task_ops->task_policy();
 }
 
+struct ks_host_task_policy *ks_task_policy_by_pid(int pid,
+                                                   uint32_t *uid,
+                                                   uint32_t *euid)
+{
+    if (g_task_ops == NULL || g_task_ops->task_policy_by_pid == NULL)
+        return NULL;
+    return g_task_ops->task_policy_by_pid(pid, uid, euid);
+}
+
 uint64_t ks_signal_mask_get(void)
 {
     if (g_task_ops == NULL || g_task_ops->signal_mask_get == NULL)

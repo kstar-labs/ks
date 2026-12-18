@@ -229,6 +229,12 @@ struct ks_host_task_ops {
     /* 当前用户进程的 rlimit/umask/prctl 状态；非用户任务返回 NULL。 */
     struct ks_host_task_policy *(*task_policy)(void);
 
+    /* 按 PID 查找任务 policy（用于 prlimit64 的跨进程查询）。找到时返回
+       policy 并填写该任务当前 uid/euid；找不到返回 NULL。 */
+    struct ks_host_task_policy *(*task_policy_by_pid)(int pid,
+                                                       uint32_t *uid,
+                                                       uint32_t *euid);
+
     /* Per-task signal mask (blocked set) and saved mask used across a user
        signal handler.  Signal actions/pending remain process-shared. */
     uint64_t (*signal_mask_get)(void);
@@ -614,6 +620,9 @@ int ks_send_signal(int pid, int tid, int sig);
 int ks_futex_wait(uint64_t uaddr, uint32_t expected, uint64_t deadline_ns);
 int ks_futex_wake(uint64_t uaddr, int count);
 struct ks_host_task_policy *ks_task_policy(void);
+struct ks_host_task_policy *ks_task_policy_by_pid(int pid,
+                                                   uint32_t *uid,
+                                                   uint32_t *euid);
 uint64_t ks_signal_mask_get(void);
 void ks_signal_mask_set(uint64_t mask);
 uint64_t ks_signal_saved_mask_get(void);

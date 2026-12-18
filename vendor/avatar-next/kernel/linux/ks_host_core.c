@@ -1044,24 +1044,29 @@ void syscall_rlimit_handler(uint64_t syscall_num, uint64_t regs[6],
         int res = (int)(int32_t)regs[1];
         uint64_t newp = regs[2];
         uint64_t oldp = regs[3];
+        struct ks_host_task_policy *target_policy = policy;
         int64_t rc;
 
         if (pid != 0 && (uint32_t)pid != ks_current_pid()) {
-            regs[0] = (uint64_t)(int64_t)-ESRCH;
-            return;
+            uint32_t target_uid = 0U;
+            uint32_t target_euid = 0U;
+
+            target_policy = ks_task_policy_by_pid(pid, &target_uid,
+                                                  &target_euid);
+            if (target_policy == NULL) {
+                regs[0] = (uint64_t)(int64_t)-ESRCH;
+                return;
+            }
+            if (ks_current_euid() != 0U &&
+                ks_current_euid() != target_uid &&
+                ks_current_euid() != target_euid) {
+                regs[0] = (uint64_t)(int64_t)-EPERM;
+                return;
+            }
         }
         if (!hostcore_rlimit_valid(res)) {
             regs[0] = (uint64_t)(int64_t)-EINVAL;
             return;
-        }
-        if (oldp != 0U) {
-            rl.rlim_cur = policy->rlimits[res].cur;
-            rl.rlim_max = policy->rlimits[res].max;
-            if (copy_to_user_bytes(&rl, (void *)(uintptr_t)oldp,
-                                   sizeof(rl)) < 0) {
-                regs[0] = (uint64_t)(int64_t)-EFAULT;
-                return;
-            }
         }
         if (newp != 0U) {
             if (copy_from_user_bytes((const void *)(uintptr_t)newp, &rl,
@@ -1069,9 +1074,18 @@ void syscall_rlimit_handler(uint64_t syscall_num, uint64_t regs[6],
                 regs[0] = (uint64_t)(int64_t)-EFAULT;
                 return;
             }
-            rc = hostcore_rlimit_apply(policy, res, &rl);
+            rc = hostcore_rlimit_apply(target_policy, res, &rl);
             if (rc < 0) {
                 regs[0] = (uint64_t)rc;
+                return;
+            }
+        }
+        if (oldp != 0U) {
+            rl.rlim_cur = target_policy->rlimits[res].cur;
+            rl.rlim_max = target_policy->rlimits[res].max;
+            if (copy_to_user_bytes(&rl, (void *)(uintptr_t)oldp,
+                                   sizeof(rl)) < 0) {
+                regs[0] = (uint64_t)(int64_t)-EFAULT;
                 return;
             }
         }
