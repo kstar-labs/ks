@@ -2151,6 +2151,20 @@ static void test_dir_checks(void)
     g_task_policy.umask = 0022U;
 }
 
+static void test_path_checks(void)
+{
+    char *longpath = (char *)(g_umem + 0x100U);
+    const uint64_t cwd = (uint64_t)(int64_t)KS_AT_FDCWD;
+
+    memset(longpath, 'a', 511U);
+    longpath[511] = '\0';
+    CHECK((int64_t)invoke_syscall(257, cwd, (uint64_t)(uintptr_t)longpath,
+                                  KS_O_RDONLY, 0, 0, 0) == -ENAMETOOLONG);
+    longpath[510] = '\0';
+    CHECK((int64_t)invoke_syscall(257, cwd, (uint64_t)(uintptr_t)longpath,
+                                  KS_O_RDONLY, 0, 0, 0) == -ENOENT);
+}
+
 static void test_file_metadata(void)
 {
     const char *meta = (const char *)(g_umem + 0x900U);
@@ -2820,6 +2834,7 @@ static int run_smoke(void)
     test_file_ops_checks();
     test_file_stat_checks();
     test_dir_checks();
+    test_path_checks();
     test_file_metadata();
     test_pipe_poll_iovec();
     test_eventfd();
