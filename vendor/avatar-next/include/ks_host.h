@@ -179,7 +179,8 @@ struct ks_host_task_ops {
     /* 让出当前 CPU。成功返回 0，不支持返回负 errno。 */
     int (*yield_current)(void);
 
-    /* 睡到 monotonic deadline_ns；到期返回 0，不支持返回负 errno。 */
+    /* 睡到 monotonic deadline_ns；到期返回 0。可被信号打断时返回 -EINTR，
+       库会计算剩余时间并回填 nanosleep 的 rem 参数。 */
     int (*sleep_until_ns)(uint64_t deadline_ns);
 
     /* 复制当前进程或创建共享地址空间线程；返回子 PID/TID 或负 errno。

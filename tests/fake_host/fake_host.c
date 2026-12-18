@@ -156,6 +156,7 @@ static const struct ks_host_memory_ops g_memory_ops = {
 
 static uint64_t g_sleep_calls;
 static uint64_t g_last_sleep_deadline;
+static int g_sleep_interrupt;
 
 static uint64_t host_monotonic_ns(void) { return 5000000000ULL; }
 static uint64_t host_uptime_ms(void) { return 12345ULL; }
@@ -227,6 +228,10 @@ static int host_sleep_until_ns(uint64_t deadline_ns)
 {
     g_sleep_calls++;
     g_last_sleep_deadline = deadline_ns;
+    if (g_sleep_interrupt) {
+        g_sleep_interrupt = 0;
+        return -EINTR;
+    }
     return 0;
 }
 
@@ -2313,7 +2318,8 @@ static void test_sleep(void)
                                   (uint64_t)(uintptr_t)rem, 0, 0, 0, 0) == 0);
     CHECK(g_sleep_calls == before + 1U);
     CHECK(g_last_sleep_deadline == 5002000000ULL);
-    CHECK(rem->tv_sec == 0 && rem->tv_nsec == 0);
+    /* Native leaves rem untouched on success. */
+    CHECK(rem->tv_sec == -1 && rem->tv_nsec == -1);
 
     req->tv_sec = 0;
     req->tv_nsec = 1000000;
@@ -2324,7 +2330,7 @@ static void test_sleep(void)
                                   (uint64_t)(uintptr_t)rem, 0, 0) == 0);
     CHECK(g_sleep_calls == before + 2U);
     CHECK(g_last_sleep_deadline == 5001000000ULL);
-    CHECK(rem->tv_sec == 0 && rem->tv_nsec == 0);
+    CHECK(rem->tv_sec == -1 && rem->tv_nsec == -1);
 
     req->tv_sec = 5;
     req->tv_nsec = 3000000;
@@ -2332,6 +2338,27 @@ static void test_sleep(void)
                                   (uint64_t)(uintptr_t)req, 0, 0, 0) == 0);
     CHECK(g_sleep_calls == before + 3U);
     CHECK(g_last_sleep_deadline == 5003000000ULL);
+
+    /* Signal interruption: nanosleep writes the remaining time. */
+    req->tv_sec = 1;
+    req->tv_nsec = 500000000;
+    rem->tv_sec = -1;
+    rem->tv_nsec = -1;
+    g_sleep_interrupt = 1;
+    CHECK((int64_t)invoke_syscall(35, (uint64_t)(uintptr_t)req,
+                                  (uint64_t)(uintptr_t)rem, 0, 0, 0, 0) == -EINTR);
+    CHECK(rem->tv_sec == 1 && rem->tv_nsec == 500000000);
+
+    /* clock_nanosleep also propagates EINTR and rem like the native core. */
+    req->tv_sec = 0;
+    req->tv_nsec = 250000000;
+    rem->tv_sec = -1;
+    rem->tv_nsec = -1;
+    g_sleep_interrupt = 1;
+    CHECK((int64_t)invoke_syscall(230, 1U, 0U,
+                                  (uint64_t)(uintptr_t)req,
+                                  (uint64_t)(uintptr_t)rem, 0, 0) == -EINTR);
+    CHECK(rem->tv_sec == 0 && rem->tv_nsec == 250000000);
 
     CHECK((int64_t)invoke_syscall(230, 2U, 0U,
                                   (uint64_t)(uintptr_t)req,

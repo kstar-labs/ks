@@ -420,10 +420,29 @@ static int hostcore_timespec_to_ns(const struct kernel_timespec *ts,
     return 0;
 }
 
+static int64_t hostcore_sleep_until(uint64_t deadline, uint64_t rem_user)
+{
+    int64_t rc = ks_sleep_until_ns(deadline);
+    uint64_t now;
+    uint64_t rem;
+    struct kernel_timespec ts;
+
+    if (rc != -EINTR)
+        return rc;
+    if (rem_user == 0U)
+        return -EINTR;
+    now = ks_monotonic_ns();
+    rem = deadline > now ? deadline - now : 0U;
+    ts.tv_sec = (int64_t)(rem / 1000000000ULL);
+    ts.tv_nsec = (int64_t)(rem % 1000000000ULL);
+    if (copy_to_user_bytes(&ts, (void *)(uintptr_t)rem_user, sizeof(ts)) < 0)
+        return -EFAULT;
+    return -EINTR;
+}
+
 void nanosleep_handler(uint64_t regs[6])
 {
     struct kernel_timespec req;
-    struct kernel_timespec rem;
     uint64_t duration;
     uint64_t deadline;
     uint64_t now;
@@ -445,27 +464,12 @@ void nanosleep_handler(uint64_t regs[6])
     }
     now = ks_monotonic_ns();
     deadline = duration > UINT64_MAX - now ? UINT64_MAX : now + duration;
-    rc = ks_sleep_until_ns(deadline);
-    if (rc < 0) {
-        regs[0] = (uint64_t)rc;
-        return;
-    }
-    if (regs[1] != 0U) {
-        rem.tv_sec = 0;
-        rem.tv_nsec = 0;
-        if (copy_to_user_bytes(&rem, (void *)(uintptr_t)regs[1],
-                               sizeof(rem)) < 0) {
-            regs[0] = (uint64_t)(int64_t)-EFAULT;
-            return;
-        }
-    }
-    regs[0] = 0;
+    regs[0] = (uint64_t)hostcore_sleep_until(deadline, regs[1]);
 }
 
 void clock_nanosleep_handler(uint64_t regs[6])
 {
     struct kernel_timespec req;
-    struct kernel_timespec rem;
     uint64_t ns;
     uint64_t deadline;
     uint64_t now;
@@ -503,21 +507,7 @@ void clock_nanosleep_handler(uint64_t regs[6])
         now = ks_monotonic_ns();
         deadline = ns > UINT64_MAX - now ? UINT64_MAX : now + ns;
     }
-    rc = ks_sleep_until_ns(deadline);
-    if (rc < 0) {
-        regs[0] = (uint64_t)rc;
-        return;
-    }
-    if ((flags & 1U) == 0U && regs[3] != 0U) {
-        rem.tv_sec = 0;
-        rem.tv_nsec = 0;
-        if (copy_to_user_bytes(&rem, (void *)(uintptr_t)regs[3],
-                               sizeof(rem)) < 0) {
-            regs[0] = (uint64_t)(int64_t)-EFAULT;
-            return;
-        }
-    }
-    regs[0] = 0;
+    regs[0] = (uint64_t)hostcore_sleep_until(deadline, regs[3]);
 }
 
 void futex_handler(uint64_t regs[6])
