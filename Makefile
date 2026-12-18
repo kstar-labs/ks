@@ -58,12 +58,13 @@ LIB_CFLAGS += $(ARCH_CFLAGS) -DKS_LOG_LEVEL=$(KS_LOG_LEVEL)
 LIB_CFLAGS += $(EXTRA_CFLAGS)
 export KTYPES_INCLUDE
 
-TEST_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror $(EXTRA_CFLAGS)
+TEST_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror -MMD -MP $(EXTRA_CFLAGS)
 
 FAKE_HOST_OBJS := \
 	$(BUILD_DIR)/$(FAKE_HOST)/fake_host.o \
 	$(BUILD_DIR)/$(FAKE_HOST)/platform.o
 TEST_BIN := $(BUILD_DIR)/ks-smoke
+DEPFILES := $(LIB_OBJS:.o=.d) $(FAKE_HOST_OBJS:.o=.d)
 
 .PHONY: all lib test audit single-header check-single-header test-all clean
 .DEFAULT_GOAL := all
@@ -111,3 +112,5 @@ test-all: check-single-header
 
 clean:
 	rm -rf $(BUILD_DIR)
+
+-include $(DEPFILES)
