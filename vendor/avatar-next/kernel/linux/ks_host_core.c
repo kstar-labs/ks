@@ -161,7 +161,8 @@ void host_execve_handler(uint64_t regs[6], trap_frame_t *frame)
 #if KS_ENABLE_PROC_CREATE
 void host_clone_handler(uint64_t regs[6], trap_frame_t *frame)
 {
-    int64_t rc = ks_clone_current(regs[0], regs[1], frame);
+    int64_t rc = ks_clone_current(regs[0], regs[1], regs[2], regs[3],
+                                       regs[4], frame);
 
     regs[0] = (uint64_t)rc;
 }

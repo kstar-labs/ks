@@ -640,9 +640,12 @@ struct ks_host_task_ops {
     int (*sleep_until_ns)(uint64_t deadline_ns);
 
     /* 复制当前进程或创建共享地址空间线程；返回子 PID/TID 或负 errno。
-       child_stack 是 CLONE_VM 线程的新栈（fork 时为 0）；frame 是当前
-       syscall 的 trap frame 指针。 */
-    int (*clone_current)(uint64_t flags, uint64_t child_stack, void *frame);
+       child_stack 是 CLONE_VM 线程的新栈（fork 时为 0）；parent_tidptr、
+       tls、child_tidptr 对应 clone(2) 的参数；frame 是当前 syscall 的
+       trap frame 指针。宿主负责按 flags 实现 fork/thread 语义。 */
+    int (*clone_current)(uint64_t flags, uint64_t child_stack,
+                         uint64_t parent_tidptr, uint64_t tls,
+                         uint64_t child_tidptr, void *frame);
 
     /* 等待并回收一个子进程。返回子 PID；WNOHANG 无结果返回 0；失败负 errno。
        exit_code 是原始退出码，utime/stime 为子进程 CPU 时间（纳秒，可为 NULL）。 */
@@ -1028,7 +1031,9 @@ void ks_current_cpu_times(uint64_t *utime_ns, uint64_t *stime_ns);
 void ks_exit_current(int status);
 int ks_yield_current(void);
 int ks_sleep_until_ns(uint64_t deadline_ns);
-int ks_clone_current(uint64_t flags, uint64_t child_stack, void *frame);
+int ks_clone_current(uint64_t flags, uint64_t child_stack,
+                     uint64_t parent_tidptr, uint64_t tls,
+                     uint64_t child_tidptr, void *frame);
 int ks_wait_child(int pid, int options, int *exit_code, uint64_t *utime_ns, uint64_t *stime_ns);
 int ks_exec_current(const char *path, char *const argv[], char *const envp[], void *frame);
 struct ks_host_signal_state *ks_signal_state(void);
@@ -5521,11 +5526,13 @@ int ks_sleep_until_ns(uint64_t deadline_ns)
 }
 
 int ks_clone_current(uint64_t flags, uint64_t child_stack,
-                              void *frame)
+                     uint64_t parent_tidptr, uint64_t tls,
+                     uint64_t child_tidptr, void *frame)
 {
     if (g_task_ops == NULL || g_task_ops->clone_current == NULL)
         return -ENOSYS;
-    return g_task_ops->clone_current(flags, child_stack, frame);
+    return g_task_ops->clone_current(flags, child_stack, parent_tidptr, tls,
+                                     child_tidptr, frame);
 }
 
 int ks_wait_child(int pid, int options, int *exit_code,
@@ -5769,7 +5776,8 @@ void host_execve_handler(uint64_t regs[6], trap_frame_t *frame)
 #if KS_ENABLE_PROC_CREATE
 void host_clone_handler(uint64_t regs[6], trap_frame_t *frame)
 {
-    int64_t rc = ks_clone_current(regs[0], regs[1], frame);
+    int64_t rc = ks_clone_current(regs[0], regs[1], regs[2], regs[3],
+                                       regs[4], frame);
 
     regs[0] = (uint64_t)rc;
 }

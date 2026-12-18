@@ -150,11 +150,13 @@ int ks_sleep_until_ns(uint64_t deadline_ns)
 }
 
 int ks_clone_current(uint64_t flags, uint64_t child_stack,
-                              void *frame)
+                     uint64_t parent_tidptr, uint64_t tls,
+                     uint64_t child_tidptr, void *frame)
 {
     if (g_task_ops == NULL || g_task_ops->clone_current == NULL)
         return -ENOSYS;
-    return g_task_ops->clone_current(flags, child_stack, frame);
+    return g_task_ops->clone_current(flags, child_stack, parent_tidptr, tls,
+                                     child_tidptr, frame);
 }
 
 int ks_wait_child(int pid, int options, int *exit_code,
