@@ -91,6 +91,42 @@ uint32_t ks_current_egid(void)
     return 0;
 }
 
+int ks_set_current_ids(uint32_t uid, uint32_t euid,
+                       uint32_t gid, uint32_t egid)
+{
+    if (g_task_ops == NULL || g_task_ops->set_current_ids == NULL)
+        return -ENOSYS;
+    return g_task_ops->set_current_ids(uid, euid, gid, egid);
+}
+
+int ks_setpgid(int pid, int pgid)
+{
+    if (g_task_ops == NULL || g_task_ops->setpgid == NULL)
+        return -ENOSYS;
+    return g_task_ops->setpgid(pid, pgid);
+}
+
+int ks_getpgid(int pid, uint32_t *pgid)
+{
+    if (g_task_ops == NULL || g_task_ops->getpgid == NULL)
+        return -ENOSYS;
+    return g_task_ops->getpgid(pid, pgid);
+}
+
+int ks_getsid(int pid, uint32_t *sid)
+{
+    if (g_task_ops == NULL || g_task_ops->getsid == NULL)
+        return -ENOSYS;
+    return g_task_ops->getsid(pid, sid);
+}
+
+int ks_setsid(uint32_t *sid)
+{
+    if (g_task_ops == NULL || g_task_ops->setsid == NULL)
+        return -ENOSYS;
+    return g_task_ops->setsid(sid);
+}
+
 bool ks_current_is_user_process(void)
 {
     if (g_task_ops != NULL && g_task_ops->current_is_user_process != NULL)

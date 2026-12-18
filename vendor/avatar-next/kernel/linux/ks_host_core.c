@@ -282,6 +282,118 @@ void proc_ids_handler(uint64_t syscall_num, uint64_t regs[6], task_t *current)
     case LINUX_SYS_GETEGID:
         regs[0] = (uint64_t)ks_current_egid();
         break;
+
+    case LINUX_SYS_SETUID: {
+        uint32_t uid = (uint32_t)regs[0];
+        int rc = ks_set_current_ids(uid, uid, ks_current_gid(),
+                                    ks_current_egid());
+        regs[0] = rc < 0 ? (uint64_t)(int64_t)rc : 0;
+        break;
+    }
+
+    case LINUX_SYS_SETGID: {
+        uint32_t gid = (uint32_t)regs[0];
+        int rc = ks_set_current_ids(ks_current_uid(), ks_current_euid(),
+                                    gid, gid);
+        regs[0] = rc < 0 ? (uint64_t)(int64_t)rc : 0;
+        break;
+    }
+
+    case LINUX_SYS_SETRESUID: {
+        uint32_t uid = ks_current_uid();
+        uint32_t euid = ks_current_euid();
+        int rc;
+
+        if ((uint32_t)regs[0] != UINT32_MAX)
+            uid = (uint32_t)regs[0];
+        if ((uint32_t)regs[1] != UINT32_MAX)
+            euid = (uint32_t)regs[1];
+        rc = ks_set_current_ids(uid, euid, ks_current_gid(),
+                                ks_current_egid());
+        regs[0] = rc < 0 ? (uint64_t)(int64_t)rc : 0;
+        break;
+    }
+
+    case LINUX_SYS_GETRESUID: {
+        uint32_t uid = ks_current_uid();
+        uint32_t euid = ks_current_euid();
+        uint32_t suid = euid;
+
+        if (regs[0] == 0U || regs[1] == 0U || regs[2] == 0U) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            break;
+        }
+        if (copy_to_user_bytes(&uid, (void *)(uintptr_t)regs[0], sizeof(uid)) < 0 ||
+            copy_to_user_bytes(&euid, (void *)(uintptr_t)regs[1], sizeof(euid)) < 0 ||
+            copy_to_user_bytes(&suid, (void *)(uintptr_t)regs[2], sizeof(suid)) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            break;
+        }
+        regs[0] = 0;
+        break;
+    }
+
+    case LINUX_SYS_SETRESGID: {
+        uint32_t gid = ks_current_gid();
+        uint32_t egid = ks_current_egid();
+        int rc;
+
+        if ((uint32_t)regs[0] != UINT32_MAX)
+            gid = (uint32_t)regs[0];
+        if ((uint32_t)regs[1] != UINT32_MAX)
+            egid = (uint32_t)regs[1];
+        rc = ks_set_current_ids(ks_current_uid(), ks_current_euid(),
+                                gid, egid);
+        regs[0] = rc < 0 ? (uint64_t)(int64_t)rc : 0;
+        break;
+    }
+
+    case LINUX_SYS_GETRESGID: {
+        uint32_t gid = ks_current_gid();
+        uint32_t egid = ks_current_egid();
+        uint32_t sgid = egid;
+
+        if (regs[0] == 0U || regs[1] == 0U || regs[2] == 0U) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            break;
+        }
+        if (copy_to_user_bytes(&gid, (void *)(uintptr_t)regs[0], sizeof(gid)) < 0 ||
+            copy_to_user_bytes(&egid, (void *)(uintptr_t)regs[1], sizeof(egid)) < 0 ||
+            copy_to_user_bytes(&sgid, (void *)(uintptr_t)regs[2], sizeof(sgid)) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            break;
+        }
+        regs[0] = 0;
+        break;
+    }
+
+    case LINUX_SYS_SETPGID: {
+        int rc = ks_setpgid((int)(int32_t)regs[0], (int)(int32_t)regs[1]);
+        regs[0] = rc < 0 ? (uint64_t)(int64_t)rc : 0;
+        break;
+    }
+
+    case LINUX_SYS_GETPGID: {
+        uint32_t pgid = 0U;
+        int rc = ks_getpgid((int)(int32_t)regs[0], &pgid);
+        regs[0] = rc < 0 ? (uint64_t)(int64_t)rc : (uint64_t)pgid;
+        break;
+    }
+
+    case LINUX_SYS_GETSID: {
+        uint32_t sid = 0U;
+        int rc = ks_getsid((int)(int32_t)regs[0], &sid);
+        regs[0] = rc < 0 ? (uint64_t)(int64_t)rc : (uint64_t)sid;
+        break;
+    }
+
+    case LINUX_SYS_SETSID: {
+        uint32_t sid = 0U;
+        int rc = ks_setsid(&sid);
+        regs[0] = rc < 0 ? (uint64_t)(int64_t)rc : (uint64_t)sid;
+        break;
+    }
+
     default:
         host_core_enosys(regs);
         break;

@@ -141,6 +141,17 @@ struct ks_host_task_ops {
     uint32_t (*current_gid)(void);
     uint32_t (*current_egid)(void);
 
+    /* 修改当前进程的 UID/GID 凭据。未修改的字段填当前值即可。 */
+    int (*set_current_ids)(uint32_t uid, uint32_t euid,
+                           uint32_t gid, uint32_t egid);
+
+    /* 进程组/会话。pid==0 表示当前任务；get* 写入 *out 并返回 0 或负 errno。
+       setpgid(pid, 0) 和 setsid 的具体语义由宿主实现。 */
+    int (*setpgid)(int pid, int pgid);
+    int (*getpgid)(int pid, uint32_t *pgid);
+    int (*getsid)(int pid, uint32_t *sid);
+    int (*setsid)(uint32_t *sid);
+
     /* 当前任务所在的 Linux 用户态上下文；供 tracing 门控使用。 */
     bool (*current_is_user_process)(void);
 
@@ -564,6 +575,12 @@ uint32_t ks_current_uid(void);
 uint32_t ks_current_euid(void);
 uint32_t ks_current_gid(void);
 uint32_t ks_current_egid(void);
+int ks_set_current_ids(uint32_t uid, uint32_t euid,
+                       uint32_t gid, uint32_t egid);
+int ks_setpgid(int pid, int pgid);
+int ks_getpgid(int pid, uint32_t *pgid);
+int ks_getsid(int pid, uint32_t *sid);
+int ks_setsid(uint32_t *sid);
 bool ks_current_is_user_process(void);
 uint32_t ks_process_count(void);
 uint64_t ks_current_fs_base(void);
