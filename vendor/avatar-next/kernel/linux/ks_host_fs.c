@@ -22,6 +22,8 @@
 #include "fs/kernel_stat.h"
 
 static const struct ks_host_file_ops *g_file_ops;
+/* Host ioctl may manage the foreground pgrp; keep the native fallback state. */
+static uint32_t g_hostfs_fg_pgid;
 
 void ks_set_file_ops(const struct ks_host_file_ops *ops)
 {
@@ -1178,6 +1180,74 @@ void ioctl_handler(uint64_t regs[6], task_t *current)
         regs[0] = (uint64_t)g_file_ops->fcntl(fd,
                                               KS_F_SETFL,
                                               (uint64_t)flags);
+        return;
+    }
+
+    if (request == (uint32_t)TIOCGPGRP) {
+        int pgrp = 0;
+        int64_t rc = -ENOTTY;
+
+        if (uarg == NULL) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+        if (g_file_ops != NULL && g_file_ops->ioctl != NULL) {
+            rc = g_file_ops->ioctl(fd, request, &pgrp, sizeof(pgrp));
+            if (rc >= 0) {
+                if (copy_to_user_bytes(&pgrp, uarg, sizeof(pgrp)) < 0) {
+                    regs[0] = (uint64_t)(int64_t)-EFAULT;
+                    return;
+                }
+                regs[0] = 0;
+                return;
+            }
+            if (rc != -ENOTTY && rc != -ENOSYS) {
+                regs[0] = (uint64_t)rc;
+                return;
+            }
+        }
+        if (g_hostfs_fg_pgid != 0U) {
+            pgrp = (int)g_hostfs_fg_pgid;
+        } else {
+            uint32_t pgid = 0U;
+
+            if (ks_getpgid(0, &pgid) == 0)
+                pgrp = (int)pgid;
+        }
+        if (copy_to_user_bytes(&pgrp, uarg, sizeof(pgrp)) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+        regs[0] = 0;
+        return;
+    }
+    if (request == (uint32_t)TIOCSPGRP) {
+        int pgrp;
+        int64_t rc;
+
+        if (uarg == NULL ||
+            copy_from_user_bytes(uarg, &pgrp, sizeof(pgrp)) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+        if (g_file_ops != NULL && g_file_ops->ioctl != NULL) {
+            rc = g_file_ops->ioctl(fd, request, &pgrp, sizeof(pgrp));
+            if (rc >= 0) {
+                regs[0] = 0;
+                return;
+            }
+            if (rc != -ENOTTY && rc != -ENOSYS) {
+                regs[0] = (uint64_t)rc;
+                return;
+            }
+        }
+        g_hostfs_fg_pgid = (uint32_t)pgrp;
+        regs[0] = 0;
+        return;
+    }
+    if (request == (uint32_t)TIOCSCTTY ||
+        request == (uint32_t)TIOCNOTTY) {
+        regs[0] = 0;
         return;
     }
 

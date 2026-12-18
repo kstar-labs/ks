@@ -495,8 +495,9 @@ struct ks_host_file_ops {
     /* eventfd2 returns a new host fd or negative errno. */
     int64_t (*eventfd2)(uint32_t initval, int flags);
 
-    /* Minimal TTY ioctl. kbuf is a kernel buffer for TCGETS/TCSETS* and
-       TIOCGWINSZ/TIOCSWINSZ; unsupported requests should return -ENOTTY. */
+    /* TTY ioctl. kbuf is a kernel buffer for TCGETS/TCSETS*,
+       TIOCGWINSZ/TIOCSWINSZ, and (optionally) TIOCGPGRP/TIOCSPGRP.
+       Unsupported requests should return -ENOTTY. */
     int64_t (*ioctl)(int fd, uint32_t request, void *kbuf, uint64_t len);
 
     /* epoll_create1 returns a new host fd. epoll_ctl updates interest entries.
