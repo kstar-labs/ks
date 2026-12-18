@@ -30,7 +30,10 @@ extern int fake_platform_capture_exit(void (*fn)(void), int *status);
 
 static uint8_t g_umem[FAKE_UMEM_SIZE] __attribute__((aligned(64)));
 static struct ks_host_signal_state g_signal;
-static struct ks_host_task_policy g_task_policy = { .umask = 0022U };
+static struct ks_host_task_policy g_task_policy = {
+    .rlimits = { [7] = { 1024U, 1024U * 1024U } },
+    .umask = 0022U,
+};
 static uint64_t g_fs_base = 0x11110000ULL;
 static uint64_t g_yield_count;
 static uint64_t g_latency_calls;
@@ -2165,6 +2168,29 @@ static void test_path_checks(void)
                                   KS_O_RDONLY, 0, 0, 0) == -ENOENT);
 }
 
+static void test_fd_limit(void)
+{
+    const char *path = (const char *)(g_umem + 0xE00U);
+    int *pipefds = (int *)(void *)(g_umem + 0xE20U);
+    const uint64_t cwd = (uint64_t)(int64_t)KS_AT_FDCWD;
+    int64_t fd;
+
+    memcpy((char *)path, "/hello", 7U);
+    g_task_policy.rlimits[7].cur = 3U;
+    CHECK((int64_t)invoke_syscall(257, cwd, (uint64_t)(uintptr_t)path,
+                                  KS_O_RDONLY, 0, 0, 0) == -EMFILE);
+    CHECK((int64_t)invoke_syscall(293, (uint64_t)(uintptr_t)pipefds, 0,
+                                  0, 0, 0, 0) == -EMFILE);
+    CHECK((int64_t)invoke_syscall(72, 1U, KS_F_DUPFD, 0U,
+                                  0, 0, 0) == -EMFILE);
+    CHECK((int64_t)invoke_syscall(292, 1U, 3U, 0U, 0, 0, 0) == -EBADF);
+    g_task_policy.rlimits[7].cur = 1024U;
+    fd = (int64_t)invoke_syscall(257, cwd, (uint64_t)(uintptr_t)path,
+                                 KS_O_RDONLY, 0, 0, 0);
+    CHECK(fd >= 3);
+    CHECK((int64_t)invoke_syscall(3, (uint64_t)fd, 0, 0, 0, 0, 0) == 0);
+}
+
 static void test_file_metadata(void)
 {
     const char *meta = (const char *)(g_umem + 0x900U);
@@ -2855,6 +2881,7 @@ static int run_smoke(void)
     test_file_stat_checks();
     test_dir_checks();
     test_path_checks();
+    test_fd_limit();
     test_file_metadata();
     test_pipe_poll_iovec();
     test_eventfd();
