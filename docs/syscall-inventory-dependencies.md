@@ -1,5 +1,5 @@
 > 历史快照：分析基准是 `kt-demo` HEAD `95eb9d3`，早于独立库的 Stage 10A。
-> 当前 0.2.0 的 file metadata/statfs host ops 和 syscall 覆盖计数见
+> 当前 0.2.1 的 file metadata/statfs host ops 和 syscall 覆盖计数见
 > [stage10a-file-metadata.md](stage10a-file-metadata.md)；本文保留 kt-demo
 > 集成期的接入/缺口证据。
 

@@ -1,4 +1,4 @@
-# STB 单头发布（0.2.0）
+# STB 单头发布（0.2.1）
 
 `syscall-lab` 现在同时保持两条发布路径：
 
@@ -12,11 +12,16 @@ readlinkat/mknodat/chmod/chown/utimensat/statfs/linkat/symlinkat 等 11 个
 函数指针，并恢复 17 个文件元数据/链接/statfs syscall。详见
 [stage10a-file-metadata.md](stage10a-file-metadata.md)。
 
+0.2.1 将宿主 signal host ops 需要的 Linux 信号常量提升为公开 ABI：
+`SYSCALL_LAB_NSIG`、`SYSCALL_LAB_SIG_*`、`SYSCALL_LAB_SIG_DFL` 和
+`SYSCALL_LAB_SIG_IGN`。这修复了宿主只能依赖库内部 `linux/signal.h` 的
+问题；kt-demo 集成时不再包含该私有头。
+
 ## 生成
 
 ```sh
 make single-header
-# single header: OK (version 0.2.0, 6 public headers, 7 private headers, 10 sources -> dist/syscall_lab.h)
+# single header: OK (version 0.2.1, 7 public headers, 7 private headers, 10 sources -> dist/syscall_lab.h)
 ```
 
 生成器：
@@ -121,7 +126,7 @@ handler 路径；默认 STB 功能门 107 个；21 个固定 ENOSYS handler、21
 
 ## 版本与发布
 
-- `VERSION`：当前 `0.2.0`；生成器把版本写入单头的
+- `VERSION`：当前 `0.2.1`；生成器把版本写入单头的
   `SYSCALL_LAB_VERSION_*`；
 - `dist/syscall_lab.h`：提交在仓库中的可分发单头；
 - modular 源码改动后必须重新运行 `make single-header`；
@@ -129,7 +134,7 @@ handler 路径；默认 STB 功能门 107 个；21 个固定 ENOSYS handler、21
 
 ## 限制
 
-- 0.2.0 单头为 **x86_64 宿主**且只包含 host-backed 模式；
+- 0.2.1 单头为 **x86_64 宿主**且只包含 host-backed 模式；
 - `NATIVE_TASK`、`NATIVE_FS`、`NATIVE_NET`、`MM` 为 1 会编译期报错，因为
   native avatar-next 模块不包含在单头中；
 - `PROC_CREATE`/`EXEC`/`NET` 可通过功能宏开启，且默认关闭；`FS` 默认开启；

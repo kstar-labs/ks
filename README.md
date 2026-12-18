@@ -4,7 +4,7 @@
 库负责 Linux syscall 号翻译、分发、用户指针检查、errno 处理以及 host port
 边界；具体进程、地址空间、文件系统和网络对象由宿主实现。
 
-当前发布：**0.2.0**。源码与历史阶段日志保留在 `vendor/avatar-next/` 和
+当前发布：**0.2.1**。源码与历史阶段日志保留在 `vendor/avatar-next/` 和
 `docs/`；`kt-demo` 集成时期的说明保留在
 [README.kt-demo-history.md](README.kt-demo-history.md)。
 
@@ -38,14 +38,14 @@ make test-all         # check-single-header + smoke + audit
 
 ```text
 fake host smoke: PASS (239 checks, 0 failures)
-active source files: 28 (excluded by flags/arch: 45)
+active source files: 29 (excluded by flags/arch: 45)
 resolved include paths: 19
 host-resolved include paths: 5
 missing include paths: 0
 headers behind disabled modules: 0
 ```
 
-## syscall 覆盖（0.2.0）
+## syscall 覆盖（0.2.1）
 
 ```text
 x86_64 显式翻译 raw syscall                     169
@@ -59,6 +59,11 @@ handler 固定 ENOSYS                             21
 `clone/fork/vfork/execve` 4 个。Stage 10A 新增了 17 个文件元数据/链接/
 `statfs` syscall 的 host 接口和 handler，详见
 [docs/stage10a-file-metadata.md](docs/stage10a-file-metadata.md)。
+
+0.2.1 将宿主需要的 Linux signal 常量提升为公开 ABI：
+`SYSCALL_LAB_NSIG`、`SYSCALL_LAB_SIG_*`、`SYSCALL_LAB_SIG_DFL` 和
+`SYSCALL_LAB_SIG_IGN`，见
+[vendor/avatar-next/include/syscall_lab_signal.h](vendor/avatar-next/include/syscall_lab_signal.h)。
 
 ## STB 单头用法
 
@@ -108,7 +113,7 @@ Stage 10A 新增的 11 个 file ops 及其语义见
   `memcpy/memset/strlen`，使用 `-nostdlib` 时可不依赖宿主 libc。默认 0，
   由宿主提供。
 - 单头的默认 x86_64 支持；AArch64/RISC-V 的 native ABI 目录仍保留在
-  modular 源码中，但不在 0.2.0 STB 单头内。
+  modular 源码中，但不在 0.2.1 STB 单头内。
 
 ### 功能门
 

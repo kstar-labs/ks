@@ -20,6 +20,7 @@
 
 #include "types.h"
 #include "syscall_lab_arg.h"
+#include "syscall_lab_signal.h"
 
 struct syscall_host_memory_ops {
     /* 用户内存访问：成功返回 0，失败返回负值。 */
@@ -85,7 +86,6 @@ struct syscall_host_log_ops {
 
 /* Signal state host port (Stage 8F). The host owns the storage; the library
    implements Linux signal semantics on top of these fields. */
-#define SYSCALL_LAB_NSIG       64U
 #define SYSCALL_LAB_SA_RESTART 0x10000000ULL
 
 struct syscall_host_sigaction {

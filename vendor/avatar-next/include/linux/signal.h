@@ -19,33 +19,43 @@
 #include "types.h"
 
 /* ── 信号常量 ────────────────────────────────────────────── */
-#define NSIG    64
-#define SIG_DFL 0ULL /* 默认动作(终止) */
-#define SIG_IGN 1ULL /* 忽略 */
+/* Public Linux signal ABI values are defined once in syscall_lab_signal.h. */
+#include "syscall_lab_signal.h"
+#define NSIG    SYSCALL_LAB_NSIG
+#define SIG_DFL SYSCALL_LAB_SIG_DFL
+#define SIG_IGN SYSCALL_LAB_SIG_IGN
 
-#define SIGHUP   1
-#define SIGINT   2
-#define SIGQUIT  3
-#define SIGILL   4
-#define SIGTRAP  5
-#define SIGABRT  6
-#define SIGBUS   7
-#define SIGFPE   8
-#define SIGKILL  9
-#define SIGUSR1  10
-#define SIGSEGV  11
-#define SIGUSR2  12
-#define SIGPIPE  13
-#define SIGALRM  14
-#define SIGTERM  15
-#define SIGCHLD  17
-#define SIGCONT  18
-#define SIGSTOP  19
-#define SIGTSTP  20
-#define SIGTTIN  21
-#define SIGTTOU  22
-#define SIGURG   23
-#define SIGWINCH 28
+#define SIGHUP   SYSCALL_LAB_SIGHUP
+#define SIGINT   SYSCALL_LAB_SIGINT
+#define SIGQUIT  SYSCALL_LAB_SIGQUIT
+#define SIGILL   SYSCALL_LAB_SIGILL
+#define SIGTRAP  SYSCALL_LAB_SIGTRAP
+#define SIGABRT  SYSCALL_LAB_SIGABRT
+#define SIGBUS   SYSCALL_LAB_SIGBUS
+#define SIGFPE   SYSCALL_LAB_SIGFPE
+#define SIGKILL  SYSCALL_LAB_SIGKILL
+#define SIGUSR1  SYSCALL_LAB_SIGUSR1
+#define SIGSEGV  SYSCALL_LAB_SIGSEGV
+#define SIGUSR2  SYSCALL_LAB_SIGUSR2
+#define SIGPIPE  SYSCALL_LAB_SIGPIPE
+#define SIGALRM  SYSCALL_LAB_SIGALRM
+#define SIGTERM  SYSCALL_LAB_SIGTERM
+#define SIGSTKFLT SYSCALL_LAB_SIGSTKFLT
+#define SIGCHLD  SYSCALL_LAB_SIGCHLD
+#define SIGCONT  SYSCALL_LAB_SIGCONT
+#define SIGSTOP  SYSCALL_LAB_SIGSTOP
+#define SIGTSTP  SYSCALL_LAB_SIGTSTP
+#define SIGTTIN  SYSCALL_LAB_SIGTTIN
+#define SIGTTOU  SYSCALL_LAB_SIGTTOU
+#define SIGURG   SYSCALL_LAB_SIGURG
+#define SIGXCPU  SYSCALL_LAB_SIGXCPU
+#define SIGXFSZ  SYSCALL_LAB_SIGXFSZ
+#define SIGVTALRM SYSCALL_LAB_SIGVTALRM
+#define SIGPROF  SYSCALL_LAB_SIGPROF
+#define SIGWINCH SYSCALL_LAB_SIGWINCH
+#define SIGIO    SYSCALL_LAB_SIGIO
+#define SIGPWR   SYSCALL_LAB_SIGPWR
+#define SIGSYS   SYSCALL_LAB_SIGSYS
 
 #define SA_RESTORER 0x04000000ULL
 
