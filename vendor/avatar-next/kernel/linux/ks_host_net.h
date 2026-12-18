@@ -6,7 +6,7 @@
 #ifndef KERNEL_KS_HOST_NET_H
 #define KERNEL_KS_HOST_NET_H
 
-#include "types.h"
+#include "ktypes.h"
 
 void hostnet_socket_handler(uint64_t regs[6]);
 void hostnet_socketpair_handler(uint64_t regs[6]);

@@ -10,7 +10,7 @@
 #ifndef KS_STRING_H
 #define KS_STRING_H
 
-#include "types.h"
+#include "ktypes.h"
 
 void *memcpy(void *dst, const void *src, size_t count);
 void *memset(void *dst, int value, size_t count);

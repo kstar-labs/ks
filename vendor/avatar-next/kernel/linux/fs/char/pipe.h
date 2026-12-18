@@ -7,7 +7,7 @@
 #ifndef KERNEL_SYSCALL_FS_PIPE_H
 #define KERNEL_SYSCALL_FS_PIPE_H
 
-#include "types.h"
+#include "ktypes.h"
 #include "list.h"
 #include "spinlock.h"
 

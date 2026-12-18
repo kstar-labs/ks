@@ -12,7 +12,7 @@
 #ifndef KERNEL_SYSCALL_FUTEX_H
 #define KERNEL_SYSCALL_FUTEX_H
 
-#include "types.h"
+#include "ktypes.h"
 
 /* 唤醒等待在 uaddr 上的最多 count 个任务, 返回唤醒数 */
 int futex_do_wake(uintptr_t uaddr, int count);

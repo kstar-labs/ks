@@ -14,7 +14,7 @@
 #ifndef KERNEL_SYSCALL_FS_TTY_H
 #define KERNEL_SYSCALL_FS_TTY_H
 
-#include "types.h"
+#include "ktypes.h"
 #include "linux/syscall_internal.h" /* struct kernel_termios */
 
 /* 全局终端状态(TCGETS/TCSETS 读写) */

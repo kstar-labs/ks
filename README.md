@@ -22,7 +22,10 @@ docs/                  历史阶段报告、依赖梳理与 Stage 10A 语义
 
 ## 模块化构建
 
-需要 C11 编译器和 Python 3（只用于审计/STB 生成）。x86_64 fake host：
+需要 C11 编译器和 Python 3（只用于审计/STB 生成）。基础类型来自并排的
+`../ktypes/include/ktypes.h`；Makefile 默认设置
+`KTYPES_INCLUDE=../ktypes/include`，可用同名 make 变量或环境变量覆盖。x86_64
+fake host：
 
 ```sh
 make                  # 构建 build/libks.a 并运行 fake-host smoke
@@ -83,20 +86,22 @@ kt-demo 现在注册全部 106 个 host ops（四个功能宏也全部打开）�
 #include "ks.h"
 ```
 
-单头默认提供 x86_64 的 `uint*_t/int*_t/size_t/bool` 类型和
-`trap_frame_t`，并暴露 `ks_handler(trap_frame_t *)`、6 组 host ops
-以及 Linux ABI 结构/常量。版本由 `KS_VERSION_{MAJOR,MINOR,PATCH}`
-和 `KS_VERSION_STRING` 提供。
+单头依赖 `ktypes.h` 提供 `uint*_t/int*_t/size_t/bool`、宽度限制和类型宏；
+默认 prelude 提供 x86_64 的 `trap_frame_t`。库暴露
+`ks_handler(trap_frame_t *)`、6 组 host ops 以及 Linux ABI 结构/常量。
+版本由 `KS_VERSION_{MAJOR,MINOR,PATCH}` 和 `KS_VERSION_STRING` 提供。
+使用单头时，ktypes 的 include 目录必须在编译器搜索路径中。
 
 ### host 需要做的事
 
-1. 在启动阶段注册 host ops：
+1. 将 ktypes 的 `include` 目录加入编译搜索路径；
+2. 在启动阶段注册 host ops：
    `ks_set_memory_ops()`、`ks_set_system_ops()`、
    `ks_set_task_ops()`、`ks_set_log_ops()`，需要文件和网络
    时再注册 file/net ops；
-2. 在 syscall 入口构造 `trap_frame_t` 并调用 `ks_handler(&frame)`；
-3. 退出、clone、wait、exec、signal、futex 等 syscall 通过 task ops 回调宿主；
-4. 文件/网络 syscall 通过 file/net ops 回调宿主，库不直接持有 VFS 或 socket。
+3. 在 syscall 入口构造 `trap_frame_t` 并调用 `ks_handler(&frame)`；
+4. 退出、clone、wait、exec、signal、futex 等 syscall 通过 task ops 回调宿主；
+5. 文件/网络 syscall 通过 file/net ops 回调宿主，库不直接持有 VFS 或 socket。
 
 `ks_host.h` 的契约当前有 106 个函数指针（Stage 10A 后；memory 15、
 system 8、log 3、task 27、file 38、net 15）。独立库的 fake host 注册了
@@ -112,8 +117,9 @@ Stage 10A 新增的 11 个 file ops 及其语义见
 
 ### 高级选项
 
-- `KS_HOST_SHIM`：在包含头文件前定义，表示宿主自己提供类型、
-  `ARCH_X86_64` 和 `trap_frame_t`；此时默认 x86_64 prelude 不生效。
+- `KS_HOST_SHIM`：在包含头文件前定义，表示宿主自己提供 `ARCH_X86_64` 和
+  `trap_frame_t`；基础类型仍由 ktypes 提供，默认 x86_64 trap-frame prelude
+  不生效。
 - `KS_PROVIDE_STRING=1`：在实现翻译单元启用库自带的
   `memcpy/memset/strlen`，使用 `-nostdlib` 时可不依赖宿主 libc。默认 0，
   由宿主提供。
@@ -154,28 +160,29 @@ syscall；它还验证没有 linkat host op 时 `link` 仍返回 `-EPERM`，以�
 
 ## kt-demo 集成
 
-`task_lab_demo/kt-demo` 已按 kt/km 的方式消费本工程：
+`task_lab_demo/kt-demo` 已按 kpm workspace 的方式消费本工程：
 
-- `kt-demo/libs/ks/ks.h`：本工程 `dist/ks.h` 的 vendor 副本；
-- `kt-demo/ports/ks/include/ks_host.h`：设置 `KS_HOST_SHIM` 并提供 kt 的类型/
-  arch/trap-frame；
+- `kt-demo/vendor/kpm/ks/include/ks.h`：本工程 `dist/ks.h` 的 kpm vendor 副本；
+- `kt-demo/ports/ks/include/ks_host.h`：设置 `KS_HOST_SHIM` 并提供
+  arch/trap-frame；基础类型由 ktypes 提供；
 - `kt-demo/ports/ks/ks_impl.c`：唯一定义 `KS_IMPLEMENTATION` 的 TU，打包成
   `build/libks.a`；
 - `kt-demo/ports/ks/ks_ops.c`：kt-demo 对六组 `ks_host_*_ops` 的契约表与注册；
   kernel 侧后端在 `kt-demo/kernel/user/user_mode.c` 和
   `kt-demo/kernel/fs/host_fs.c`；
-- 更新流程：先在本工程跑 `make test-all`，再到 kt-demo 执行
-  `make update-ks`。不要直接改 demo 里的单头。旧 `syscall-lab` 名字只保留
-  在历史标签和阶段文档中。
+- 更新流程：先在本工程跑 `make test-all` 并提交，再到 kt-demo 执行
+  `kpm sync --update`。不要直接改 kpm vendor 里的单头。旧 `syscall-lab`
+  名字只保留在历史标签和阶段文档中。
 - 历史 stage 文档里的 `host/...` 链接对应布局整理前的 kt-demo 路径；当前目录
-  以本节的 `libs/ks`、`ports/ks` 和 `kernel/...` 为准。
+  以本节的 `vendor/kpm/ks/...`、`ports/ks` 和 `kernel/...` 为准。
 
 ## 依赖边界
 
 库本身只依赖：
 
+- `ktypes` 提供的基础类型、宽度限制和类型宏；
 - `ks_host.h` 的 host ops 和 signal state/policy 结构；
-- 架构 ABI shim、基本类型和 `trap_frame_t`；
+- 架构 ABI shim 和 `trap_frame_t`；
 - 可选的 `memcpy/memset/strlen`。
 
 库不依赖 kt、km、lwext4 或具体调度器。demo/真实宿主提供的 memory、task、

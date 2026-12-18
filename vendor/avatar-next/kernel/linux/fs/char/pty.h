@@ -7,7 +7,7 @@
 #ifndef KERNEL_SYSCALL_FS_PTY_H
 #define KERNEL_SYSCALL_FS_PTY_H
 
-#include "types.h"
+#include "ktypes.h"
 
 struct task;
 

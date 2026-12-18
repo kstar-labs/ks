@@ -7,7 +7,7 @@
 #ifndef RISCV64_KS_ABI_H
 #define RISCV64_KS_ABI_H
 
-#include "types.h"
+#include "ktypes.h"
 #include "arch/riscv64/exception.h"
 
 static inline uint64_t ks_abi_nr(const trap_frame_t *frame)

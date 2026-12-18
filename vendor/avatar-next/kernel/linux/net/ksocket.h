@@ -7,7 +7,7 @@
 #ifndef KERNEL_SYSCALL_NET_KSOCKET_H
 #define KERNEL_SYSCALL_NET_KSOCKET_H
 
-#include "types.h"
+#include "ktypes.h"
 
 struct task;
 

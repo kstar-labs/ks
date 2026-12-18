@@ -14,7 +14,7 @@
 #ifndef KERNEL_SYSCALL_FS_PATH_H
 #define KERNEL_SYSCALL_FS_PATH_H
 
-#include "types.h"
+#include "ktypes.h"
 #include "task/task.h"
 
 /* 拼接 cwd + path 并规范化(消除 //, ./, ../)。out 大小 outlen, 含 NUL */

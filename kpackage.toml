@@ -17,3 +17,7 @@ platform = ["any"]
 [[artifact]]
 from = "dist/ks.h"
 to = "include/ks.h"
+
+[[dependency]]
+name = "ktypes"
+version = "^0.1"

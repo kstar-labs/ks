@@ -14,7 +14,7 @@
 #ifndef KERNEL_SYSCALL_PROCESS_H
 #define KERNEL_SYSCALL_PROCESS_H
 
-#include "types.h"
+#include "ktypes.h"
 
 struct task;
 

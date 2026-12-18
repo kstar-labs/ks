@@ -21,7 +21,7 @@
    Linux 一致。
 */
 
-#include "types.h"
+#include "ktypes.h"
 #include "klog.h"
 #include "mm/pmm.h"
 #include "mm/mm_vm.h"

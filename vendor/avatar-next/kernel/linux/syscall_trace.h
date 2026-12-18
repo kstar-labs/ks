@@ -30,7 +30,7 @@
 #ifndef SYSCALL_TRACE_H
 #define SYSCALL_TRACE_H
 
-#include "types.h"
+#include "ktypes.h"
 
 /*
    每 CPU 环形缓冲深度(条)。512 条 × 88 字节 × 8 CPU ≈ 360KB 的 .bss。

@@ -15,7 +15,7 @@
 #ifndef KS_LOG_H
 #define KS_LOG_H
 
-#include "types.h"
+#include "ktypes.h"
 #include "ks_host.h"
 
 #define KS_LOG_NONE  0

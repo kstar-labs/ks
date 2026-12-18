@@ -16,7 +16,7 @@
    signal_struct 静态池在 kernel/linux/core/signal_struct.c。
 */
 
-#include "types.h"
+#include "ktypes.h"
 
 /* ── 信号常量 ────────────────────────────────────────────── */
 /* Public Linux signal ABI values are defined once in ks_signal.h. */

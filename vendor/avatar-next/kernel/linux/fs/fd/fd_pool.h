@@ -13,7 +13,7 @@
 #ifndef KERNEL_SYSCALL_FD_POOL_H
 #define KERNEL_SYSCALL_FD_POOL_H
 
-#include "types.h"
+#include "ktypes.h"
 #include "fs/vfs.h"
 #include "linux/io/epoll.h"
 #include "driver/fd_ops.h"

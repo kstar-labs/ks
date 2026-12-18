@@ -21,6 +21,14 @@ from typing import Optional
 
 ROOT = Path(__file__).resolve().parent.parent
 VENDOR = ROOT / "vendor" / "avatar-next"
+
+
+def ktypes_include() -> Path:
+    raw = os.environ.get("KTYPES_INCLUDE")
+    path = Path(raw) if raw else ROOT.parent / "ktypes" / "include"
+    if not path.is_absolute():
+        path = ROOT / path
+    return path.resolve()
 DEFAULT_OUTPUT = ROOT / "dist" / "ks.h"
 VERSION_FILE = ROOT / "VERSION"
 LICENSE_FILE = ROOT / "LICENSE"
@@ -48,7 +56,7 @@ INCLUDE_ROOTS = [
 
 # These are supplied by the single-header prelude, not merged from the host tree.
 HOST_SHIM_NAMES = {
-    "types.h",
+    "ktypes.h",
     "arch.h",
     "exception.h",
     "arch/x86_64/exception.h",
@@ -107,6 +115,7 @@ def discover_headers() -> set[str]:
         "-M",
         "-nostdinc",
         f"-I{ROOT / 'tests' / 'fake_host' / 'include'}",
+        f"-I{ktypes_include()}",
         f"-I{ROOT / 'vendor' / 'avatar-next' / 'include'}",
         f"-I{ROOT / 'vendor' / 'avatar-next' / 'kernel'}",
         "-DARCH_X86_64=1",
@@ -289,10 +298,13 @@ def preamble(version: str) -> str:
         " *   In every other translation unit:",
         " *     #include \"ks.h\"",
         " *",
+        " * This header depends on ktypes.h for its base types; include the",
+        " * ktypes include directory on the compiler search path.",
+        " *",
         " * The release is x86_64 host-backed mode. The host supplies the host ops",
         " * in ks_host.h and typically calls ks_handler(trap_frame_t *)",
-        " * from its syscall entry. The default prelude provides types and the",
-        " * x86_64 trap_frame_t; define KS_HOST_SHIM to supply your own.",
+        " * from its syscall entry. The default prelude provides the x86_64",
+        " * trap_frame_t; define KS_HOST_SHIM to supply your own.",
         " *",
         " * No libc is required if the host provides memcpy/memset/strlen, or if",
         " * KS_PROVIDE_STRING is set to 1 in the implementation unit.",
@@ -424,8 +436,15 @@ def generate() -> tuple[str, int, int, int]:
     parts.append(f"#endif /* {OUTER_GUARD} */\n")
 
     text = "\n".join(parts)
-    if any(ANY_INCLUDE_RE.match(line) for line in text.splitlines()):
-        raise AmalgamateError("generated header still contains an active #include")
+    for line in text.splitlines():
+        if not ANY_INCLUDE_RE.match(line):
+            continue
+        match = INCLUDE_RE.match(line)
+        if (match is None or match.group(1) != '"' or
+                match.group(2) not in {"ktypes.h"}):
+            raise AmalgamateError(
+                "generated header still contains an unexpected active #include"
+            )
     return text, len(public_emit), len(implementation), len(SOURCES)
 
 

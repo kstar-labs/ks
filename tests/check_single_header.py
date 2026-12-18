@@ -17,6 +17,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HEADER = ROOT / "dist" / "ks.h"
+
+
+def ktypes_include() -> Path:
+    raw = os.environ.get("KTYPES_INCLUDE")
+    path = Path(raw) if raw else ROOT.parent / "ktypes" / "include"
+    if not path.is_absolute():
+        path = ROOT / path
+    return path.resolve()
+
+
+KTYPES_INCLUDE = ktypes_include()
 CHECK_DIR = ROOT / "tests" / "stb_check"
 
 COMPILE_FLAGS = [
@@ -73,6 +84,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="ks-single-header-") as tmp:
         tmp_path = Path(tmp)
         include = f"-I{HEADER.parent}"
+        ktypes = f"-I{KTYPES_INCLUDE}"
 
         objects: list[Path] = []
         for source in ("impl.c", "entry.c", "decl_probe.c"):
@@ -82,6 +94,7 @@ def main() -> int:
                     compiler(),
                     *COMPILE_FLAGS,
                     include,
+                    ktypes,
                     "-c",
                     str(CHECK_DIR / source),
                     "-o",
@@ -102,13 +115,14 @@ def main() -> int:
         )
         objects.append(entry_obj)
 
-        # Advanced mode: the host provides types/arch/trap_frame_t itself.
+        # Advanced mode: the host provides arch/trap_frame_t; ktypes is still required.
         host_shim_obj = tmp_path / "host_shim_probe.o"
         run(
             [
                 compiler(),
                 *COMPILE_FLAGS,
                 include,
+                ktypes,
                 f"-I{ROOT / 'tests' / 'fake_host' / 'include'}",
                 "-c",
                 str(CHECK_DIR / "host_shim_probe.c"),

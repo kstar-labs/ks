@@ -19,7 +19,7 @@
 #ifndef KERNEL_SYSCALL_INTERNAL_H
 #define KERNEL_SYSCALL_INTERNAL_H
 
-#include "types.h"
+#include "ktypes.h"
 #include "arch.h"
 
 /* 前向声明(避免拉入 task/task.h 的整套依赖) */

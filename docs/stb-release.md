@@ -37,8 +37,9 @@ make single-header
   `linux/signal.h`、`fs/kernel_stat.h`、`ks_log.h`、
   `ks_string.h`；
 - 源文件：modular 的 10 个 host-mode 源；
-- 所有 `#include` 被替换成显式合并内容；宿主 shim（types/arch/exception/trap）
-  由 `tools/stb_prelude.h` 的默认 x86_64 prelude 取代；
+- 所有 `#include` 被替换成显式合并内容；基础类型由外部依赖 `ktypes.h`
+  提供，宿主 shim（arch/exception/trap）由 `tools/stb_prelude.h` 的默认
+  x86_64 prelude 取代；
 - `ks_config.h` 固定在公共部分最前面，避免
   `KS_ENABLE_NATIVE_TASK` 在配置前被使用；
 - 每个源文件末尾对其定义的源局部宏做 `#undef`，避免跨越源文件泄漏；
@@ -50,7 +51,7 @@ make single-header
 preamble（版本、STB 用法、host 需求、MIT license）
 #ifndef KS_SINGLE_HEADER_H
   KS_STB / KS_VERSION_*
-  x86_64 prelude（types、trap_frame_t、KS_HOST_SHIM 分支）
+  x86_64 prelude（ktypes 依赖、trap_frame_t、KS_HOST_SHIM 分支）
   ks_config.h + host-backed-only guard
   public headers（ks_abi、ks_host、syscall_internal、syscall.h ...）
   #ifdef KS_IMPLEMENTATION
@@ -74,7 +75,7 @@ preamble（版本、STB 用法、host 需求、MIT license）
 #include "ks.h"
 ```
 
-默认提供 x86_64 的 `trap_frame_t` 和基本类型。宿主要提供并注册
+默认提供 x86_64 的 `trap_frame_t`；基本类型由 `ktypes.h` 提供。宿主要提供并注册
 `ks_host.h` 中的 ops；对于最小 bring-up，至少需要：
 
 - memory：copy/range；
@@ -89,8 +90,8 @@ trap frame 字段与 kt-demo/fake-host 当前使用的 x86_64 布局一致。
 
 ### 自定义类型/ABI
 
-定义 `KS_HOST_SHIM` 后，默认 prelude 不再定义类型和
-`trap_frame_t`；宿主必须在包含单头前提供这些定义以及 `ARCH_X86_64`。
+定义 `KS_HOST_SHIM` 后，默认 prelude 不再定义 `trap_frame_t`；基础类型仍来自
+ktypes。宿主必须在包含单头前提供 `ARCH_X86_64` 和 `trap_frame_t`。
 当前只支持 x86_64。
 
 ### 自带字符串运行时

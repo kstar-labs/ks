@@ -11,7 +11,7 @@
 #ifndef KERNEL_SYSCALL_SYSCALL_H
 #define KERNEL_SYSCALL_SYSCALL_H
 
-#include "types.h"
+#include "ktypes.h"
 #include "exception.h"
 
 /* ── 时间相关结构 ───────────────────────────────────────────────── */

@@ -18,7 +18,7 @@
 #ifndef KS_HOST_H
 #define KS_HOST_H
 
-#include "types.h"
+#include "ktypes.h"
 #include "ks_arg.h"
 #include "ks_signal.h"
 

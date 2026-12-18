@@ -11,7 +11,7 @@
 #ifndef KERNEL_SYSCALL_EXEC_ELF_LOADER_H
 #define KERNEL_SYSCALL_EXEC_ELF_LOADER_H
 
-#include "types.h"
+#include "ktypes.h"
 #include "exception.h" /* trap_frame_t */
 
 /*

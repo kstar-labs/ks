@@ -21,7 +21,7 @@
 #ifndef KERNEL_LINUX_NETLINK_H
 #define KERNEL_LINUX_NETLINK_H
 
-#include "types.h"
+#include "ktypes.h"
 
 #define AF_NETLINK    16
 #define AF_PACKET     17

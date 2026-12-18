@@ -14,7 +14,7 @@
 #ifndef KERNEL_SYSCALL_IO_EPOLL_H
 #define KERNEL_SYSCALL_IO_EPOLL_H
 
-#include "types.h"
+#include "ktypes.h"
 #include "arch.h"
 
 struct task;

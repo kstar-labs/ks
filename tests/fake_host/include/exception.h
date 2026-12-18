@@ -9,7 +9,7 @@
 #ifndef EXCEPTION_H
 #define EXCEPTION_H
 
-#include "types.h"
+#include "ktypes.h"
 #include "arch.h"
 
 #if ARCH_X86_64

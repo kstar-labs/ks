@@ -22,6 +22,7 @@ EXTRA_CFLAGS ?=
 
 FAKE_HOST := tests/fake_host
 HOST_INCLUDE := $(FAKE_HOST)/include
+KTYPES_INCLUDE ?= ../ktypes/include
 VENDOR := vendor/avatar-next
 LIB_INCLUDE := $(VENDOR)/include
 LIB_KERNEL := $(VENDOR)/kernel
@@ -51,9 +52,11 @@ LIB_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror
 LIB_CFLAGS += -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns
 LIB_CFLAGS += -fno-stack-protector -fno-common -mno-red-zone
 LIB_CFLAGS += -mno-mmx -mno-sse -mno-sse2 -mno-80387
-LIB_CFLAGS += -nostdinc -I$(HOST_INCLUDE) -I$(LIB_INCLUDE) -I$(LIB_KERNEL)
+LIB_CFLAGS += -nostdinc -I$(HOST_INCLUDE) -I$(KTYPES_INCLUDE)
+LIB_CFLAGS += -I$(LIB_INCLUDE) -I$(LIB_KERNEL)
 LIB_CFLAGS += $(ARCH_CFLAGS) -DKS_LOG_LEVEL=$(KS_LOG_LEVEL)
 LIB_CFLAGS += $(EXTRA_CFLAGS)
+export KTYPES_INCLUDE
 
 TEST_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror $(EXTRA_CFLAGS)
 
@@ -93,7 +96,8 @@ $(TEST_BIN): $(FAKE_HOST_OBJS) $(LIB)
 	$(CC) -o $@ $(FAKE_HOST_OBJS) -Wl,--whole-archive $(LIB) -Wl,--no-whole-archive
 
 audit:
-	./tools/check_missing.py --arch $(ARCH) --host-include $(HOST_INCLUDE)
+	./tools/check_missing.py --arch $(ARCH) --host-include $(HOST_INCLUDE) \
+		--host-include $(KTYPES_INCLUDE)
 
 single-header:
 	CC="$(CC)" python3 tools/amalgamate.py

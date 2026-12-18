@@ -13,7 +13,7 @@
 #ifndef KERNEL_STAT_H
 #define KERNEL_STAT_H
 
-#include "types.h"
+#include "ktypes.h"
 #include "arch.h"
 
 #if ARCH_X86_64

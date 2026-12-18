@@ -3,8 +3,9 @@
 
    ks public convenience header.
 
-   A host includes this after providing the architecture headers (types.h,
-   arch.h, exception.h, arch/<arch>/exception.h) and registers its
+   Base types come from ktypes.h, which is a compile-time dependency of this
+   header. A host includes this after providing the architecture headers
+   (arch.h, exception.h, arch/<arch>/exception.h) and registers its
    ks_host_* ops. The entry point is ks_handler(trap_frame_t *).
 
    Stage 5 still exposes the current ks ABI-number/errno header
@@ -14,7 +15,7 @@
 #ifndef KS_H
 #define KS_H
 
-#include "types.h"
+#include "ktypes.h"
 #include "arch.h"
 #include "exception.h"
 #include "ks_abi.h"

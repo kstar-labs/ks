@@ -7,7 +7,7 @@
 #ifndef X86_64_KS_ABI_H
 #define X86_64_KS_ABI_H
 
-#include "types.h"
+#include "ktypes.h"
 #include "arch/x86_64/exception.h"
 
 static inline uint64_t ks_abi_nr(const trap_frame_t *frame)

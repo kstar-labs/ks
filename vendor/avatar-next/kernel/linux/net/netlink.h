@@ -15,7 +15,7 @@
 #ifndef KERNEL_LINUX_NET_NETLINK_H
 #define KERNEL_LINUX_NET_NETLINK_H
 
-#include "types.h"
+#include "ktypes.h"
 
 typedef struct {
     uint8_t *buf;  /* 本次请求生成的响应（多个 nlmsghdr + NLMSG_DONE） */

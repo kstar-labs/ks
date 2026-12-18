@@ -9,7 +9,7 @@
 #ifndef X86_64_EXCEPTION_H
 #define X86_64_EXCEPTION_H
 
-#include "types.h"
+#include "ktypes.h"
 
 typedef struct {
     uint64_t r15, r14, r13, r12;
