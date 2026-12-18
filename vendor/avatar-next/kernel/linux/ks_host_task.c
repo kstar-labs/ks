@@ -188,12 +188,12 @@ void ks_exit_group_current(int status)
     }
 }
 
-int ks_exec_current(const char *path, char *const argv[],
-                             char *const envp[], void *frame)
+int ks_exec_current(int dirfd, const char *path, uint64_t flags,
+                    char *const argv[], char *const envp[], void *frame)
 {
     if (g_task_ops == NULL || g_task_ops->exec_current == NULL)
         return -ENOSYS;
-    return g_task_ops->exec_current(path, argv, envp, frame);
+    return g_task_ops->exec_current(dirfd, path, flags, argv, envp, frame);
 }
 
 struct ks_host_signal_state *ks_signal_state(void)

@@ -467,6 +467,7 @@ void clone_handler(uint64_t regs[6], task_t *parent, trap_frame_t *frame);
 #if !KS_ENABLE_NATIVE_TASK
 void host_clone_handler(uint64_t regs[6], trap_frame_t *frame);
 void host_execve_handler(uint64_t regs[6], trap_frame_t *frame);
+void host_execveat_handler(uint64_t regs[6], trap_frame_t *frame);
 #endif
 void execve_handler(uint64_t regs[6], trap_frame_t *frame);
 void execveat_handler(uint64_t regs[6], trap_frame_t *frame);

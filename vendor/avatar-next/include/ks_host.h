@@ -187,8 +187,12 @@ struct ks_host_task_ops {
     void (*exit_group_current)(int status);
 
     /* 用宿主文件系统加载并替换当前进程映像；成功时改写 trap frame 并以 0
-       返回，失败返回负 errno 且保持当前进程不变。argv/envp 是内核地址。 */
-    int (*exec_current)(const char *path, char *const argv[], char *const envp[], void *frame);
+       返回，失败返回负 errno 且保持当前进程不变。argv/envp 是内核地址。
+       dirfd/path/flags 同时服务 execve（dirfd=AT_FDCWD, flags=0）和
+       execveat；宿主负责按 dirfd 与 AT_EMPTY_PATH 规则解析 path。 */
+    int (*exec_current)(int dirfd, const char *path, uint64_t flags,
+                        char *const argv[], char *const envp[],
+                        void *frame);
 
     /* 当前用户进程的信号状态；非用户任务返回 NULL。 */
     struct ks_host_signal_state *(*signal_state)(void);
@@ -576,7 +580,8 @@ int ks_wait_child(int pid, int options, int *exit_code,
                   uint64_t *stime_ns);
 uint32_t ks_set_tid_address(uint64_t uaddr);
 void ks_exit_group_current(int status);
-int ks_exec_current(const char *path, char *const argv[], char *const envp[], void *frame);
+int ks_exec_current(int dirfd, const char *path, uint64_t flags,
+                    char *const argv[], char *const envp[], void *frame);
 struct ks_host_signal_state *ks_signal_state(void);
 int ks_send_signal(int pid, int tid, int sig);
 int ks_futex_wait(uint64_t uaddr, uint32_t expected, uint64_t deadline_ns);

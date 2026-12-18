@@ -1121,7 +1121,7 @@ void ks_handler(trap_frame_t *frame)
         break;
 
     case LINUX_SYS_EXECVEAT:
-        regs[0] = (uint64_t)(int64_t)-ENOSYS;
+        host_execveat_handler(regs, frame);
         break;
 #endif
 #endif /* KS_ENABLE_EXEC */

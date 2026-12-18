@@ -163,7 +163,9 @@ static int hostcore_copy_vector(uint64_t uvec, char *out[], uint32_t max,
     return 0;
 }
 
-void host_execve_handler(uint64_t regs[6], trap_frame_t *frame)
+static int64_t hostcore_exec_common(int dirfd, uint64_t upath,
+                                    uint64_t uargv, uint64_t uenvp,
+                                    uint64_t flags, trap_frame_t *frame)
 {
     char path[512];
     char *arg_store = NULL;
@@ -172,11 +174,12 @@ void host_execve_handler(uint64_t regs[6], trap_frame_t *frame)
     char **env_ptrs = NULL;
     int64_t rc;
 
-    if (copy_string_from_user((const char *)(uintptr_t)regs[0], path,
-                              (int)sizeof(path)) < 0) {
-        regs[0] = (uint64_t)(int64_t)-EFAULT;
-        return;
-    }
+    if (copy_string_from_user((const char *)(uintptr_t)upath, path,
+                              (int)sizeof(path)) < 0)
+        return -EFAULT;
+    if ((flags & AT_EMPTY_PATH) != 0U && path[0] != '\0')
+        return -EINVAL;
+
     arg_store = ks_alloc(HOST_EXEC_ARG_BUF_SIZE);
     arg_ptrs = ks_alloc((HOST_EXEC_MAX_ARGC + 1U) * sizeof(char *));
     env_store = ks_alloc(HOST_EXEC_ENV_BUF_SIZE);
@@ -186,15 +189,15 @@ void host_execve_handler(uint64_t regs[6], trap_frame_t *frame)
         rc = -ENOMEM;
         goto out;
     }
-    rc = hostcore_copy_vector(regs[1], arg_ptrs, HOST_EXEC_MAX_ARGC,
+    rc = hostcore_copy_vector(uargv, arg_ptrs, HOST_EXEC_MAX_ARGC,
                               arg_store, HOST_EXEC_ARG_BUF_SIZE);
     if (rc < 0)
         goto out;
-    rc = hostcore_copy_vector(regs[2], env_ptrs, HOST_EXEC_MAX_ENVC,
+    rc = hostcore_copy_vector(uenvp, env_ptrs, HOST_EXEC_MAX_ENVC,
                               env_store, HOST_EXEC_ENV_BUF_SIZE);
     if (rc < 0)
         goto out;
-    rc = ks_exec_current(path, arg_ptrs, env_ptrs, frame);
+    rc = ks_exec_current(dirfd, path, flags, arg_ptrs, env_ptrs, frame);
 out:
     if (arg_store != NULL)
         ks_free(arg_store);
@@ -204,7 +207,29 @@ out:
         ks_free(env_store);
     if (env_ptrs != NULL)
         ks_free(env_ptrs);
-    regs[0] = (uint64_t)rc;
+    return rc;
+}
+
+void host_execve_handler(uint64_t regs[6], trap_frame_t *frame)
+{
+    regs[0] = (uint64_t)hostcore_exec_common(AT_FDCWD, regs[0], regs[1],
+                                             regs[2], 0U, frame);
+}
+
+void host_execveat_handler(uint64_t regs[6], trap_frame_t *frame)
+{
+    uint64_t flags = regs[4];
+
+    if ((flags & ~((uint64_t)AT_EMPTY_PATH | (uint64_t)AT_SYMLINK_NOFOLLOW)) != 0U) {
+        regs[0] = (uint64_t)(int64_t)-EINVAL;
+        return;
+    }
+    if (regs[1] == 0U) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    regs[0] = (uint64_t)hostcore_exec_common((int)(int32_t)regs[0], regs[1],
+                                             regs[2], regs[3], flags, frame);
 }
 #endif /* KS_ENABLE_EXEC */
 
