@@ -1366,7 +1366,13 @@ static int64_t fake_epoll_pwait(int epfd,
         pfds[i].events = pevents;
         pfds[i].revents = 0U;
     }
-    (void)fake_poll(pfds, (uint32_t)ep->item_count, timeout_ms);
+    {
+        int64_t poll_rc = fake_poll(pfds, (uint32_t)ep->item_count,
+                                    timeout_ms);
+
+        if (poll_rc < 0)
+            return poll_rc;
+    }
     for (int i = 0; i < ep->item_count && count < maxevents; i++) {
         uint16_t rev = pfds[i].revents;
         uint32_t ready = 0U;
@@ -2700,6 +2706,18 @@ static void test_io_signal_mask(void)
               0, 0) == -EINTR);
     CHECK(g_poll_saw_unblocked);
     CHECK(g_signal.blocked == mask);
+
+    epfd = (int)invoke_syscall(291, 0U, 0, 0, 0, 0, 0);
+    CHECK(epfd >= 3);
+    g_poll_saw_unblocked = false;
+    g_poll_expect_unblocked = true;
+    CHECK((int64_t)invoke_syscall(
+              281, (uint64_t)epfd,
+              (uint64_t)(uintptr_t)(g_umem + 0x920U), 2U, 0U,
+              (uint64_t)(uintptr_t)(g_umem + 0x900U), 8U) == -EINTR);
+    CHECK(g_poll_saw_unblocked);
+    CHECK(g_signal.blocked == mask);
+    CHECK((int64_t)invoke_syscall(3, (uint64_t)epfd, 0, 0, 0, 0, 0) == 0);
     g_signal.blocked = saved_blocked;
 }
 
