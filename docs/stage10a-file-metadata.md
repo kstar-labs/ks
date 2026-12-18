@@ -100,7 +100,7 @@ STB 单头的 `tests/stb_check` 也新增了一个最小 `statfs` host op 并实
 
 ## 当前覆盖计数
 
-以当前 0.2.0 源码为准：
+以当前 0.3.0 源码为准：
 
 ```text
 x86_64 显式翻译 raw syscall：169
@@ -125,5 +125,6 @@ handler 固定 ENOSYS：21
   process group/session、personality 等）。
 - Stage 10C：signal/timer/misc（sigaltstack、robust list、itimer、waitid、
   execveat、sendfile/readahead、mount/umount、xattr 等）。
-- `unlink/rename` 家族和 `getrusage`/`reboot` 仍是已有 op 的宿主实现问题，
-  不属于本批新增字段。
+- `unlink/rename` 家族和 `getrusage`/`reboot` 的 host 侧实现已在 kt-demo
+  补齐；加上本批 11 个 file ops，kt-demo 现在注册 106/106 个 host ops，
+  达到 127 个可用 handler 路径上限。

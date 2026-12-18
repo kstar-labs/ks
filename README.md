@@ -60,6 +60,10 @@ handler 固定 ENOSYS                             21
 `statfs` syscall 的 host 接口和 handler，详见
 [docs/stage10a-file-metadata.md](docs/stage10a-file-metadata.md)。
 
+kt-demo 现在注册全部 106 个 host ops（四个功能宏也全部打开），因此达到
+这 127 个可用 handler 路径的上限；其余 42 个是库侧固定 ENOSYS/显式桩，
+不是宿主能补的缺口。
+
 0.2.1 将宿主需要的 Linux signal 常量提升为公开 ABI；0.3.0 将工程/单头/
 实现宏和公开 API 统一改为 `ks` / `KS_*`：
 `KS_NSIG`、`KS_SIG_*`、`KS_SIG_DFL` 和 `KS_SIG_IGN`，见
@@ -99,8 +103,9 @@ system 8、log 3、task 27、file 38、net 15）。独立库的 fake host 注册
 62/106（它只实现 smoke 需要的 ops，未注册 net；Stage 10A 新增的 11 个
 file ops 已全部覆盖）。未注册的 op 对应的 syscall 通常返回 `-ENOSYS`，
 `link`/`linkat` 在缺少 linkat op 时返回 `-EPERM` 以保留 dropbear 回退。
-当前 kt-demo 宿主注册 85/106（Stage 10A 的 11 个新 file ops 尚未接入）；
-历史 95-op 快照的缺口见
+当前 kt-demo 宿主注册 106/106（memory 15、system 8、log 3、task 27、
+file 38、net 15；Stage 10A 的 11 个新 file ops 已全部接入），在四个功能宏
+全开时达到库的 127 个可用 handler 路径上限；历史 95-op 快照的缺口见
 [docs/syscall-inventory-dependencies.md](docs/syscall-inventory-dependencies.md)；
 Stage 10A 新增的 11 个 file ops 及其语义见
 [docs/stage10a-file-metadata.md](docs/stage10a-file-metadata.md)。
