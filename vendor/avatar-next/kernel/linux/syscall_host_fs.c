@@ -1,0 +1,1307 @@
+/*
+   SPDX-License-Identifier: MIT
+
+   Host-backed file/fd syscall frontend (Stage 7).
+
+   When SYSCALL_LAB_ENABLE_FS=1 and SYSCALL_LAB_ENABLE_NATIVE_FS=0, the
+   avatar-next fs/io tree is not compiled. These handlers keep the original
+   syscall switch and implement the file ABI through
+   struct syscall_host_file_ops. The host owns the per-process fd table,
+   path resolution, console/file objects and filesystem backend.
+
+   User pointers are handled here through the host memory port. Paths and
+   data buffers passed to the host are kernel addresses.
+*/
+#include "linux/syscall_lab_config.h"
+
+#include "syscall_host.h"
+#include "linux/syscall_internal.h"
+#include "linux/syscall_host_fs.h"
+#include "syscall_lab_string.h"
+
+#include "fs/kernel_stat.h"
+
+static const struct syscall_host_file_ops *g_file_ops;
+
+void syscall_lab_set_file_ops(const struct syscall_host_file_ops *ops)
+{
+    g_file_ops = ops;
+}
+
+#if SYSCALL_LAB_ENABLE_FS && !SYSCALL_LAB_ENABLE_NATIVE_FS
+
+#define HOSTFS_PATH_MAX 512
+#define HOSTFS_IO_CHUNK 1024
+#define HOSTFS_IOV_MAX 1024
+#define HOSTFS_POLL_MAX 128
+#define HOSTFS_DENTS_CHUNK 4096
+#define HOSTFS_SELECT_MAX_FDS 1024U
+#define HOSTFS_SELECT_SET_BYTES 128U
+#define HOSTFS_EPOLL_MAX_EVENTS 64
+
+#if ARCH_X86_64
+struct hostfs_epoll_event_abi {
+    uint32_t events;
+    uint64_t data;
+} __attribute__((packed));
+_Static_assert(sizeof(struct hostfs_epoll_event_abi) == 12U,
+               "x86_64 epoll_event ABI must be packed");
+#else
+struct hostfs_epoll_event_abi {
+    uint32_t events;
+    uint64_t data;
+};
+_Static_assert(sizeof(struct hostfs_epoll_event_abi) == 16U,
+               "epoll_event ABI layout mismatch");
+#endif
+
+_Static_assert(sizeof(struct syscall_host_pollfd) == 8U,
+               "Linux pollfd ABI must be 8 bytes");
+_Static_assert(__builtin_offsetof(struct syscall_host_dirent64, d_name) ==
+                   SYSCALL_LAB_DIRENT64_HEADER_SIZE,
+               "Linux dirent64 header ABI mismatch");
+
+static void hostfs_enosys(uint64_t regs[6])
+{
+    regs[0] = (uint64_t)(int64_t)-ENOSYS;
+}
+
+static int hostfs_copy_path(const char *upath, char *kpath)
+{
+    if (upath == NULL)
+        return -EFAULT;
+    if (copy_string_from_user(upath, kpath, HOSTFS_PATH_MAX) < 0)
+        return -EFAULT;
+    return 0;
+}
+
+static int hostfs_open_flags_from_user(int flags)
+{
+#if ARCH_AARCH64
+    /* AArch64 uses different O_DIRECTORY/O_NOFOLLOW/O_DIRECT/O_LARGEFILE
+       bit positions from asm-generic. The host port uses canonical
+       asm-generic/x86_64 values. */
+    int out = flags & ~(040000 | 0100000 | 0200000 | 0400000);
+    if (flags & 040000)
+        out |= SYSCALL_LAB_O_DIRECTORY;
+    if (flags & 0100000)
+        out |= SYSCALL_LAB_O_NOFOLLOW;
+    if (flags & 0200000)
+        out |= SYSCALL_LAB_O_DIRECT;
+    if (flags & 0400000)
+        out |= SYSCALL_LAB_O_LARGEFILE;
+    return out;
+#else
+    return flags;
+#endif
+}
+
+static int hostfs_stat_to_user(const struct syscall_host_stat *hs, void *ubuf)
+{
+    struct kernel_stat kst;
+
+    memset(&kst, 0, sizeof(kst));
+    kst.st_dev = hs->dev;
+    kst.st_ino = hs->ino;
+    kst.st_nlink = hs->nlink;
+    kst.st_mode = hs->mode;
+    kst.st_uid = hs->uid;
+    kst.st_gid = hs->gid;
+    kst.st_rdev = hs->rdev;
+    kst.st_size = hs->size;
+    kst.st_blksize = hs->blksize;
+    kst.st_blocks = hs->blocks;
+    kst.st_atime_sec = hs->atime_sec;
+    kst.st_atime_nsec = hs->atime_nsec;
+    kst.st_mtime_sec = hs->mtime_sec;
+    kst.st_mtime_nsec = hs->mtime_nsec;
+    kst.st_ctime_sec = hs->ctime_sec;
+    kst.st_ctime_nsec = hs->ctime_nsec;
+    if (copy_to_user_bytes(&kst, ubuf, sizeof(kst)) < 0)
+        return -EFAULT;
+    return 0;
+}
+
+static int64_t hostfs_read_user(int fd, char *ubuf, uint64_t count)
+{
+    char kbuf[HOSTFS_IO_CHUNK];
+    uint64_t done = 0;
+
+    if (count == 0U)
+        return 0;
+    if (ubuf == NULL)
+        return -EFAULT;
+    if (g_file_ops == NULL || g_file_ops->read == NULL)
+        return -ENOSYS;
+
+    while (done < count) {
+        uint64_t want = count - done;
+        int64_t rc;
+
+        if (want > sizeof(kbuf))
+            want = sizeof(kbuf);
+        rc = g_file_ops->read(fd, kbuf, want);
+        if (rc < 0)
+            return done > 0U ? (int64_t)done : rc;
+        if (rc == 0)
+            break;
+        if ((uint64_t)rc > want)
+            rc = (int64_t)want;
+        if (copy_to_user_bytes(kbuf, ubuf + done, (uint64_t)rc) < 0)
+            return done > 0U ? (int64_t)done : -EFAULT;
+        done += (uint64_t)rc;
+        if ((uint64_t)rc < want)
+            break;
+    }
+    return (int64_t)done;
+}
+
+static int64_t hostfs_write_user(int fd, const char *ubuf, uint64_t count)
+{
+    char kbuf[HOSTFS_IO_CHUNK];
+    uint64_t done = 0;
+
+    if (count == 0U)
+        return 0;
+    if (ubuf == NULL)
+        return -EFAULT;
+    if (g_file_ops == NULL || g_file_ops->write == NULL)
+        return -ENOSYS;
+
+    while (done < count) {
+        uint64_t want = count - done;
+        int64_t rc;
+
+        if (want > sizeof(kbuf))
+            want = sizeof(kbuf);
+        if (copy_from_user_bytes(ubuf + done, kbuf, want) < 0)
+            return done > 0U ? (int64_t)done : -EFAULT;
+        rc = g_file_ops->write(fd, kbuf, want);
+        if (rc < 0)
+            return done > 0U ? (int64_t)done : rc;
+        if (rc == 0)
+            return (int64_t)done;
+        if ((uint64_t)rc > want)
+            rc = (int64_t)want;
+        done += (uint64_t)rc;
+        if ((uint64_t)rc < want)
+            break;
+    }
+    return (int64_t)done;
+}
+
+void read_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    regs[0] = (uint64_t)hostfs_read_user((int)(int32_t)regs[0],
+                                         (char *)(uintptr_t)regs[1], regs[2]);
+}
+
+void write_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    regs[0] = (uint64_t)hostfs_write_user((int)(int32_t)regs[0],
+                                          (const char *)(uintptr_t)regs[1],
+                                          regs[2]);
+}
+
+void openat_handler(uint64_t regs[6], task_t *current)
+{
+    char path[HOSTFS_PATH_MAX];
+    int64_t rc;
+
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->openat == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (hostfs_copy_path((const char *)(uintptr_t)regs[1], path) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    rc = g_file_ops->openat((int)(int32_t)regs[0], path,
+                            hostfs_open_flags_from_user((int)regs[2]),
+                            (int)regs[3]);
+    regs[0] = (uint64_t)rc;
+}
+
+void close_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->close == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    regs[0] = (uint64_t)g_file_ops->close((int)(int32_t)regs[0]);
+}
+
+void lseek_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->lseek == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    regs[0] = (uint64_t)g_file_ops->lseek((int)(int32_t)regs[0],
+                                          (int64_t)regs[1],
+                                          (int)(int32_t)regs[2]);
+}
+
+void fstat_handler(uint64_t regs[6], task_t *current)
+{
+    struct syscall_host_stat hs;
+    int64_t rc;
+
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->fstat == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    rc = g_file_ops->fstat((int)(int32_t)regs[0], &hs);
+    if (rc < 0) {
+        regs[0] = (uint64_t)rc;
+        return;
+    }
+    if (hostfs_stat_to_user(&hs, (void *)(uintptr_t)regs[1]) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    regs[0] = 0;
+}
+
+void newfstatat_handler(uint64_t regs[6], task_t *current)
+{
+    char path[HOSTFS_PATH_MAX];
+    struct syscall_host_stat hs;
+    int64_t rc;
+
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->newfstatat == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (hostfs_copy_path((const char *)(uintptr_t)regs[1], path) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    rc = g_file_ops->newfstatat((int)(int32_t)regs[0], path, &hs,
+                                (int)(int32_t)regs[3]);
+    if (rc < 0) {
+        regs[0] = (uint64_t)rc;
+        return;
+    }
+    if (hostfs_stat_to_user(&hs, (void *)(uintptr_t)regs[2]) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    regs[0] = 0;
+}
+
+void getcwd_handler(uint64_t regs[6], task_t *current)
+{
+    char kbuf[HOSTFS_PATH_MAX];
+    char *ubuf = (char *)(uintptr_t)regs[0];
+    uint64_t usize = regs[1];
+    uint64_t ksize;
+    int64_t rc;
+
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->getcwd == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (usize == 0U || ubuf == NULL) {
+        regs[0] = (uint64_t)(int64_t)-EINVAL;
+        return;
+    }
+    ksize = usize;
+    if (ksize > sizeof(kbuf))
+        ksize = sizeof(kbuf);
+    rc = g_file_ops->getcwd(kbuf, ksize);
+    if (rc < 0) {
+        regs[0] = (uint64_t)rc;
+        return;
+    }
+    if (rc == 0 || (uint64_t)rc > sizeof(kbuf) || (uint64_t)rc > usize) {
+        regs[0] = (uint64_t)(int64_t)-ERANGE;
+        return;
+    }
+    if (copy_to_user_bytes(kbuf, ubuf, (uint64_t)rc) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    regs[0] = (uint64_t)rc;
+}
+
+void chdir_handler(uint64_t regs[6], task_t *current)
+{
+    char path[HOSTFS_PATH_MAX];
+
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->chdir == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (hostfs_copy_path((const char *)(uintptr_t)regs[0], path) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    regs[0] = (uint64_t)g_file_ops->chdir(path);
+}
+
+void faccessat_handler(uint64_t regs[6], task_t *current)
+{
+    char path[HOSTFS_PATH_MAX];
+
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->faccessat == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (hostfs_copy_path((const char *)(uintptr_t)regs[1], path) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    regs[0] = (uint64_t)g_file_ops->faccessat((int)(int32_t)regs[0], path,
+                                              (int)regs[2], 0);
+}
+
+void unlinkat_handler(uint64_t regs[6], task_t *current)
+{
+    char path[HOSTFS_PATH_MAX];
+
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->unlinkat == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (hostfs_copy_path((const char *)(uintptr_t)regs[1], path) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    regs[0] = (uint64_t)g_file_ops->unlinkat((int)(int32_t)regs[0], path,
+                                             (int)(int32_t)regs[2]);
+}
+
+static void hostfs_rename_common(uint64_t regs[6], int flags)
+{
+    char oldpath[HOSTFS_PATH_MAX];
+    char newpath[HOSTFS_PATH_MAX];
+
+    if (g_file_ops == NULL || g_file_ops->renameat2 == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (hostfs_copy_path((const char *)(uintptr_t)regs[1], oldpath) < 0 ||
+        hostfs_copy_path((const char *)(uintptr_t)regs[3], newpath) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    regs[0] = (uint64_t)g_file_ops->renameat2((int)(int32_t)regs[0], oldpath,
+                                              (int)(int32_t)regs[2], newpath, flags);
+}
+
+void renameat_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    hostfs_rename_common(regs, 0);
+}
+
+void renameat2_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    hostfs_rename_common(regs, (int)(int32_t)regs[4]);
+}
+
+void dup_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->dup == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    regs[0] = (uint64_t)g_file_ops->dup((int)(int32_t)regs[0]);
+}
+
+void dup3_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->dup3 == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    regs[0] = (uint64_t)g_file_ops->dup3((int)(int32_t)regs[0],
+                                         (int)(int32_t)regs[1],
+                                         (int)(int32_t)regs[2]);
+}
+
+void hostfs_mkdirat_handler(uint64_t regs[6], task_t *current)
+{
+    char path[HOSTFS_PATH_MAX];
+
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->mkdirat == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (hostfs_copy_path((const char *)(uintptr_t)regs[1], path) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    regs[0] = (uint64_t)g_file_ops->mkdirat((int)(int32_t)regs[0], path,
+                                            (int)regs[2]);
+}
+
+void hostfs_ftruncate_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->ftruncate == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    regs[0] = (uint64_t)g_file_ops->ftruncate((int)(int32_t)regs[0],
+                                              (int64_t)regs[1]);
+}
+
+void hostfs_fsync_handler(uint64_t regs[6], uint64_t syscall_num)
+{
+    int fd = (int)(int32_t)regs[0];
+    int64_t rc = -ENOSYS;
+
+    if (g_file_ops != NULL) {
+        if (syscall_num == LINUX_SYS_FDATASYNC) {
+            if (g_file_ops->fdatasync != NULL)
+                rc = g_file_ops->fdatasync(fd);
+            else if (g_file_ops->fsync != NULL)
+                rc = g_file_ops->fsync(fd);
+        } else if (g_file_ops->fsync != NULL) {
+            rc = g_file_ops->fsync(fd);
+        }
+    }
+    regs[0] = (uint64_t)rc;
+}
+
+static int64_t hostfs_readv(int fd, uint64_t uiov, int iovcnt)
+{
+    uint64_t total = 0U;
+
+    if (iovcnt < 0 || iovcnt > HOSTFS_IOV_MAX)
+        return -EINVAL;
+    if (iovcnt == 0)
+        return 0;
+    if (uiov == 0U)
+        return -EFAULT;
+
+    for (int i = 0; i < iovcnt; i++) {
+        struct kernel_iovec iov;
+        int64_t rc;
+
+        if (copy_from_user_bytes((const void *)(uintptr_t)(uiov +
+                                 (uint64_t)i * sizeof(iov)),
+                                 &iov, sizeof(iov)) < 0)
+            return total > 0U ? (int64_t)total : -EFAULT;
+        if (iov.iov_len == 0U)
+            continue;
+        if (iov.iov_base == 0U)
+            return total > 0U ? (int64_t)total : -EFAULT;
+        rc = hostfs_read_user(fd, (char *)(uintptr_t)iov.iov_base,
+                              iov.iov_len);
+        if (rc < 0)
+            return total > 0U ? (int64_t)total : rc;
+        total += (uint64_t)rc;
+        if ((uint64_t)rc < iov.iov_len)
+            break;
+    }
+    return (int64_t)total;
+}
+
+static int64_t hostfs_writev(int fd, uint64_t uiov, int iovcnt)
+{
+    uint64_t total = 0U;
+
+    if (iovcnt < 0 || iovcnt > HOSTFS_IOV_MAX)
+        return -EINVAL;
+    if (iovcnt == 0)
+        return 0;
+    if (uiov == 0U)
+        return -EFAULT;
+
+    for (int i = 0; i < iovcnt; i++) {
+        struct kernel_iovec iov;
+        int64_t rc;
+
+        if (copy_from_user_bytes((const void *)(uintptr_t)(uiov +
+                                 (uint64_t)i * sizeof(iov)),
+                                 &iov, sizeof(iov)) < 0)
+            return total > 0U ? (int64_t)total : -EFAULT;
+        if (iov.iov_len == 0U)
+            continue;
+        if (iov.iov_base == 0U)
+            return total > 0U ? (int64_t)total : -EFAULT;
+        rc = hostfs_write_user(fd, (const char *)(uintptr_t)iov.iov_base,
+                               iov.iov_len);
+        if (rc < 0)
+            return total > 0U ? (int64_t)total : rc;
+        total += (uint64_t)rc;
+        if ((uint64_t)rc < iov.iov_len)
+            break;
+    }
+    return (int64_t)total;
+}
+
+static int64_t hostfs_pread_user(int fd, char *ubuf, uint64_t count,
+                                 int64_t offset)
+{
+    int64_t saved;
+    int64_t rc;
+    int64_t restore;
+
+    if (count == 0U)
+        return 0;
+    if (offset < 0)
+        return -EINVAL;
+    if (ubuf == NULL)
+        return -EFAULT;
+    if (g_file_ops == NULL || g_file_ops->lseek == NULL ||
+        g_file_ops->read == NULL)
+        return -ENOSYS;
+
+    saved = g_file_ops->lseek(fd, 0, SYSCALL_LAB_SEEK_CUR);
+    if (saved < 0)
+        return saved;
+    rc = g_file_ops->lseek(fd, offset, SYSCALL_LAB_SEEK_SET);
+    if (rc < 0)
+        return rc;
+    rc = hostfs_read_user(fd, ubuf, count);
+    restore = g_file_ops->lseek(fd, saved, SYSCALL_LAB_SEEK_SET);
+    if (rc < 0)
+        return rc;
+    if (restore < 0)
+        return restore;
+    return rc;
+}
+
+static int64_t hostfs_pwrite_user(int fd, const char *ubuf, uint64_t count,
+                                  int64_t offset)
+{
+    int64_t saved;
+    int64_t rc;
+    int64_t restore;
+
+    if (count == 0U)
+        return 0;
+    if (offset < 0)
+        return -EINVAL;
+    if (ubuf == NULL)
+        return -EFAULT;
+    if (g_file_ops == NULL || g_file_ops->lseek == NULL ||
+        g_file_ops->write == NULL)
+        return -ENOSYS;
+
+    saved = g_file_ops->lseek(fd, 0, SYSCALL_LAB_SEEK_CUR);
+    if (saved < 0)
+        return saved;
+    rc = g_file_ops->lseek(fd, offset, SYSCALL_LAB_SEEK_SET);
+    if (rc < 0)
+        return rc;
+    rc = hostfs_write_user(fd, ubuf, count);
+    restore = g_file_ops->lseek(fd, saved, SYSCALL_LAB_SEEK_SET);
+    if (rc < 0)
+        return rc;
+    if (restore < 0)
+        return restore;
+    return rc;
+}
+
+void readv_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    regs[0] = (uint64_t)hostfs_readv((int)(int32_t)regs[0], regs[1],
+                                     (int)(int32_t)regs[2]);
+}
+
+void writev_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    regs[0] = (uint64_t)hostfs_writev((int)(int32_t)regs[0], regs[1],
+                                      (int)(int32_t)regs[2]);
+}
+
+void pread64_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    regs[0] = (uint64_t)hostfs_pread_user((int)(int32_t)regs[0],
+                                          (char *)(uintptr_t)regs[1],
+                                          regs[2], (int64_t)regs[3]);
+}
+
+void pwrite64_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    regs[0] = (uint64_t)hostfs_pwrite_user((int)(int32_t)regs[0],
+                                           (const char *)(uintptr_t)regs[1],
+                                           regs[2], (int64_t)regs[3]);
+}
+
+/* ── Not yet host-ported: explicit ENOSYS instead of fake success ───── */
+
+void fcntl_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->fcntl == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    regs[0] = (uint64_t)g_file_ops->fcntl((int)(int32_t)regs[0],
+                                          (int)(int32_t)regs[1], regs[2]);
+}
+
+void pipe2_handler(uint64_t regs[6], task_t *current)
+{
+    void *ufds = (void *)(uintptr_t)regs[0];
+    int kfds[2];
+    int64_t rc;
+
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->pipe2 == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (!user_range_accessible(ufds, sizeof(kfds))) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    rc = g_file_ops->pipe2(kfds, (int)(int32_t)regs[1]);
+    if (rc < 0) {
+        regs[0] = (uint64_t)rc;
+        return;
+    }
+    if (copy_to_user_bytes(kfds, ufds, sizeof(kfds)) < 0) {
+        if (g_file_ops->close != NULL) {
+            (void)g_file_ops->close(kfds[0]);
+            (void)g_file_ops->close(kfds[1]);
+        }
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    regs[0] = 0;
+}
+
+void getdents64_handler(uint64_t regs[6], task_t *current)
+{
+    char kbuf[HOSTFS_DENTS_CHUNK];
+    void *ubuf = (void *)(uintptr_t)regs[1];
+    uint64_t count = regs[2];
+    uint64_t want;
+    int64_t rc;
+
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->getdents64 == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (count == 0U) {
+        regs[0] = (uint64_t)(int64_t)-EINVAL;
+        return;
+    }
+    want = count > sizeof(kbuf) ? sizeof(kbuf) : count;
+    if (ubuf == NULL || !user_range_accessible(ubuf, want)) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    rc = g_file_ops->getdents64((int)(int32_t)regs[0], kbuf, want);
+    if (rc < 0) {
+        regs[0] = (uint64_t)rc;
+        return;
+    }
+    if ((uint64_t)rc > want)
+        rc = (int64_t)want;
+    if (rc > 0 && copy_to_user_bytes(kbuf, ubuf, (uint64_t)rc) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    regs[0] = (uint64_t)rc;
+}
+
+void readlinkat_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    hostfs_enosys(regs);
+}
+
+void sendfile_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    hostfs_enosys(regs);
+}
+
+void mknod_handler(uint64_t regs[6], task_t *current, bool at)
+{
+    (void)current;
+    (void)at;
+    hostfs_enosys(regs);
+}
+
+static void hostfs_termios_to_kernel(const struct syscall_host_termios *h,
+                                     struct kernel_termios *k)
+{
+    k->c_iflag = h->c_iflag;
+    k->c_oflag = h->c_oflag;
+    k->c_cflag = h->c_cflag;
+    k->c_lflag = h->c_lflag;
+    k->c_line = h->c_line;
+    memcpy(k->c_cc, h->c_cc, sizeof(k->c_cc));
+}
+
+static void hostfs_termios_from_kernel(const struct kernel_termios *k,
+                                       struct syscall_host_termios *h)
+{
+    h->c_iflag = k->c_iflag;
+    h->c_oflag = k->c_oflag;
+    h->c_cflag = k->c_cflag;
+    h->c_lflag = k->c_lflag;
+    h->c_line = k->c_line;
+    memcpy(h->c_cc, k->c_cc, sizeof(h->c_cc));
+}
+
+void ioctl_handler(uint64_t regs[6], task_t *current)
+{
+    int fd = (int)(int32_t)regs[0];
+    uint32_t request = (uint32_t)regs[1];
+    void *uarg = (void *)(uintptr_t)regs[2];
+
+    (void)current;
+    if (request == (uint32_t)FIONBIO) {
+        int on;
+        int64_t flags;
+
+        if (uarg == NULL ||
+            copy_from_user_bytes(uarg, &on, sizeof(on)) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+        if (g_file_ops == NULL || g_file_ops->fcntl == NULL) {
+            hostfs_enosys(regs);
+            return;
+        }
+        flags = g_file_ops->fcntl(fd, SYSCALL_LAB_F_GETFL, 0U);
+        if (flags < 0) {
+            regs[0] = (uint64_t)flags;
+            return;
+        }
+        if (on)
+            flags |= SYSCALL_LAB_O_NONBLOCK;
+        else
+            flags &= ~SYSCALL_LAB_O_NONBLOCK;
+        regs[0] = (uint64_t)g_file_ops->fcntl(fd,
+                                              SYSCALL_LAB_F_SETFL,
+                                              (uint64_t)flags);
+        return;
+    }
+
+    if (g_file_ops == NULL || g_file_ops->ioctl == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+
+    if (request == SYSCALL_LAB_TCGETS) {
+        struct syscall_host_termios ht;
+        struct kernel_termios kt;
+        int64_t rc;
+
+        memset(&ht, 0, sizeof(ht));
+        rc = g_file_ops->ioctl(fd, request, &ht, sizeof(ht));
+        if (rc < 0) {
+            regs[0] = (uint64_t)rc;
+            return;
+        }
+        memset(&kt, 0, sizeof(kt));
+        hostfs_termios_to_kernel(&ht, &kt);
+        if (uarg == NULL ||
+            copy_to_user_bytes(&kt, uarg, sizeof(kt)) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+        regs[0] = 0;
+        return;
+    }
+    if (request == SYSCALL_LAB_TCSETS ||
+        request == SYSCALL_LAB_TCSETSW ||
+        request == SYSCALL_LAB_TCSETSF) {
+        struct kernel_termios kt;
+        struct syscall_host_termios ht;
+
+        if (uarg == NULL ||
+            copy_from_user_bytes(uarg, &kt, sizeof(kt)) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+        memset(&ht, 0, sizeof(ht));
+        hostfs_termios_from_kernel(&kt, &ht);
+        regs[0] = (uint64_t)g_file_ops->ioctl(fd, request, &ht,
+                                              sizeof(ht));
+        return;
+    }
+    if (request == SYSCALL_LAB_TIOCGWINSZ) {
+        struct syscall_host_winsize hw;
+        struct kernel_winsize kw;
+        int64_t rc;
+
+        memset(&hw, 0, sizeof(hw));
+        rc = g_file_ops->ioctl(fd, request, &hw, sizeof(hw));
+        if (rc < 0) {
+            regs[0] = (uint64_t)rc;
+            return;
+        }
+        kw.ws_row = hw.ws_row;
+        kw.ws_col = hw.ws_col;
+        kw.ws_xpixel = hw.ws_xpixel;
+        kw.ws_ypixel = hw.ws_ypixel;
+        if (uarg == NULL ||
+            copy_to_user_bytes(&kw, uarg, sizeof(kw)) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+        regs[0] = 0;
+        return;
+    }
+    if (request == SYSCALL_LAB_TIOCSWINSZ) {
+        struct kernel_winsize kw;
+        struct syscall_host_winsize hw;
+
+        if (uarg == NULL ||
+            copy_from_user_bytes(uarg, &kw, sizeof(kw)) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+        hw.ws_row = kw.ws_row;
+        hw.ws_col = kw.ws_col;
+        hw.ws_xpixel = kw.ws_xpixel;
+        hw.ws_ypixel = kw.ws_ypixel;
+        regs[0] = (uint64_t)g_file_ops->ioctl(fd, request, &hw,
+                                              sizeof(hw));
+        return;
+    }
+
+    regs[0] = (uint64_t)(int64_t)-ENOTTY;
+}
+
+void poll_handler(uint64_t regs[6], uint64_t syscall_num, task_t *current)
+{
+    struct syscall_host_pollfd kfds[HOSTFS_POLL_MAX];
+    uint64_t nfds64 = regs[1];
+    int timeout_ms;
+    int64_t rc;
+    int ready = 0;
+
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->poll == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (syscall_num == X86_SYS_POLL) {
+        timeout_ms = (int)(int32_t)regs[2];
+    } else if (syscall_num == LINUX_SYS_PPOLL) {
+        if (regs[2] == 0U) {
+            timeout_ms = -1;
+        } else {
+            struct kernel_timespec ts;
+            uint64_t ns;
+            uint64_t ms;
+
+            if (copy_from_user_bytes((const void *)(uintptr_t)regs[2],
+                                     &ts, sizeof(ts)) < 0) {
+                regs[0] = (uint64_t)(int64_t)-EFAULT;
+                return;
+            }
+            if (ts.tv_sec < 0 || ts.tv_nsec < 0 || ts.tv_nsec >= 1000000000LL) {
+                regs[0] = (uint64_t)(int64_t)-EINVAL;
+                return;
+            }
+            if (ts.tv_sec > 2147483LL) {
+                timeout_ms = 0x7FFFFFFF;
+            } else {
+                ns = (uint64_t)ts.tv_sec * 1000000000ULL +
+                     (uint64_t)ts.tv_nsec;
+                ms = (ns + 999999ULL) / 1000000ULL;
+                timeout_ms = ms > 0x7FFFFFFFULL ? 0x7FFFFFFF
+                                                : (int)ms;
+            }
+        }
+    } else {
+        hostfs_enosys(regs);
+        return;
+    }
+
+    if (nfds64 > HOSTFS_POLL_MAX) {
+        regs[0] = (uint64_t)(int64_t)-EINVAL;
+        return;
+    }
+    if (nfds64 > 0U) {
+        size_t bytes = (size_t)nfds64 * sizeof(kfds[0]);
+        if (regs[0] == 0U ||
+            copy_from_user_bytes((const void *)(uintptr_t)regs[0],
+                                 kfds, bytes) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+        for (uint64_t i = 0U; i < nfds64; i++)
+            kfds[i].revents = 0;
+    }
+
+    rc = g_file_ops->poll(kfds, (uint32_t)nfds64, timeout_ms);
+    if (rc < 0) {
+        regs[0] = (uint64_t)rc;
+        return;
+    }
+    for (uint64_t i = 0U; i < nfds64; i++) {
+        if (kfds[i].revents != 0U)
+            ready++;
+    }
+    if (nfds64 > 0U &&
+        copy_to_user_bytes(kfds, (void *)(uintptr_t)regs[0],
+                           (size_t)nfds64 * sizeof(kfds[0])) < 0) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    regs[0] = (uint64_t)(int64_t)ready;
+}
+
+struct hostfs_timeval {
+    int64_t tv_sec;
+    int64_t tv_usec;
+};
+
+static bool hostfs_fdset_test(const uint8_t *set, int fd)
+{
+    return (set[fd >> 3] & (uint8_t)(1U << (fd & 7))) != 0U;
+}
+
+static void hostfs_fdset_set(uint8_t *set, int fd)
+{
+    set[fd >> 3] |= (uint8_t)(1U << (fd & 7));
+}
+
+static int hostfs_timeout_ms(int64_t sec, int64_t nsec, int *out)
+{
+    uint64_t ns;
+    uint64_t ms;
+
+    if (sec < 0 || nsec < 0 || nsec >= 1000000000LL)
+        return -EINVAL;
+    if (sec > 2147483LL) {
+        *out = 0x7FFFFFFF;
+        return 0;
+    }
+    ns = (uint64_t)sec * 1000000000ULL + (uint64_t)nsec;
+    ms = (ns + 999999ULL) / 1000000ULL;
+    *out = ms > 0x7FFFFFFFULL ? 0x7FFFFFFF : (int)ms;
+    return 0;
+}
+
+static int hostfs_select_timeout(uint64_t syscall_num, uint64_t uptr,
+                                 int *timeout_ms)
+{
+    if (uptr == 0U) {
+        *timeout_ms = -1;
+        return 0;
+    }
+    if (syscall_num == X86_SYS_SELECT) {
+        struct hostfs_timeval tv;
+
+        if (copy_from_user_bytes((const void *)(uintptr_t)uptr, &tv,
+                                 sizeof(tv)) < 0)
+            return -EFAULT;
+        if (tv.tv_sec < 0 || tv.tv_usec < 0 || tv.tv_usec >= 1000000LL)
+            return -EINVAL;
+        return hostfs_timeout_ms(tv.tv_sec, tv.tv_usec * 1000LL, timeout_ms);
+    } else if (syscall_num == LINUX_SYS_PSELECT6) {
+        struct kernel_timespec ts;
+
+        if (copy_from_user_bytes((const void *)(uintptr_t)uptr, &ts,
+                                 sizeof(ts)) < 0)
+            return -EFAULT;
+        return hostfs_timeout_ms(ts.tv_sec, ts.tv_nsec, timeout_ms);
+    }
+    return -EINVAL;
+}
+
+void select_handler(uint64_t regs[6], uint64_t syscall_num, task_t *current)
+{
+    uint8_t in_r[HOSTFS_SELECT_SET_BYTES];
+    uint8_t in_w[HOSTFS_SELECT_SET_BYTES];
+    uint8_t in_e[HOSTFS_SELECT_SET_BYTES];
+    uint8_t out_r[HOSTFS_SELECT_SET_BYTES];
+    uint8_t out_w[HOSTFS_SELECT_SET_BYTES];
+    uint8_t out_e[HOSTFS_SELECT_SET_BYTES];
+    struct syscall_host_pollfd kfds[HOSTFS_POLL_MAX];
+    uint64_t urfds = regs[1];
+    uint64_t uwfds = regs[2];
+    uint64_t uefds = regs[3];
+    int nfds = (int)(int32_t)regs[0];
+    uint64_t bytes;
+    unsigned nk = 0U;
+    int timeout_ms;
+    int ready = 0;
+    int64_t rc;
+
+    (void)current;
+    if (nfds < 0 || (uint64_t)nfds > HOSTFS_SELECT_MAX_FDS) {
+        regs[0] = (uint64_t)(int64_t)-EINVAL;
+        return;
+    }
+    if (g_file_ops == NULL || g_file_ops->poll == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    rc = hostfs_select_timeout(syscall_num, regs[4], &timeout_ms);
+    if (rc < 0) {
+        regs[0] = (uint64_t)rc;
+        return;
+    }
+    bytes = ((uint64_t)nfds + 7U) / 8U;
+    memset(in_r, 0, sizeof(in_r));
+    memset(in_w, 0, sizeof(in_w));
+    memset(in_e, 0, sizeof(in_e));
+    memset(out_r, 0, sizeof(out_r));
+    memset(out_w, 0, sizeof(out_w));
+    memset(out_e, 0, sizeof(out_e));
+
+    if (bytes > 0U) {
+        if (urfds != 0U &&
+            copy_from_user_bytes((const void *)(uintptr_t)urfds, in_r,
+                                 bytes) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+        if (uwfds != 0U &&
+            copy_from_user_bytes((const void *)(uintptr_t)uwfds, in_w,
+                                 bytes) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+        if (uefds != 0U &&
+            copy_from_user_bytes((const void *)(uintptr_t)uefds, in_e,
+                                 bytes) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+    }
+
+    for (int fd = 0; fd < nfds; fd++) {
+        bool r = bytes > 0U && hostfs_fdset_test(in_r, fd);
+        bool w = bytes > 0U && hostfs_fdset_test(in_w, fd);
+        bool e = bytes > 0U && hostfs_fdset_test(in_e, fd);
+
+        if (!r && !w && !e)
+            continue;
+        if (nk >= HOSTFS_POLL_MAX) {
+            regs[0] = (uint64_t)(int64_t)-EINVAL;
+            return;
+        }
+        kfds[nk].fd = fd;
+        kfds[nk].events = (uint16_t)((r ? SYSCALL_LAB_POLLIN : 0U) |
+                                     (w ? SYSCALL_LAB_POLLOUT : 0U) |
+                                     (e ? SYSCALL_LAB_POLLPRI : 0U));
+        kfds[nk].revents = 0U;
+        nk++;
+    }
+
+    rc = g_file_ops->poll(kfds, nk, timeout_ms);
+    if (rc < 0) {
+        regs[0] = (uint64_t)rc;
+        return;
+    }
+    for (unsigned i = 0U; i < nk; i++) {
+        if ((kfds[i].revents & SYSCALL_LAB_POLLNVAL) != 0U) {
+            regs[0] = (uint64_t)(int64_t)-EBADF;
+            return;
+        }
+    }
+    for (unsigned i = 0U; i < nk; i++) {
+        int fd = kfds[i].fd;
+        uint16_t rev = kfds[i].revents;
+
+        if (hostfs_fdset_test(in_r, fd) &&
+            (rev & (SYSCALL_LAB_POLLIN | SYSCALL_LAB_POLLHUP |
+                    SYSCALL_LAB_POLLERR)) != 0U) {
+            hostfs_fdset_set(out_r, fd);
+            ready++;
+        }
+        if (hostfs_fdset_test(in_w, fd) &&
+            (rev & SYSCALL_LAB_POLLOUT) != 0U) {
+            hostfs_fdset_set(out_w, fd);
+            ready++;
+        }
+        if (hostfs_fdset_test(in_e, fd) &&
+            (rev & (SYSCALL_LAB_POLLPRI | SYSCALL_LAB_POLLERR |
+                    SYSCALL_LAB_POLLHUP)) != 0U) {
+            hostfs_fdset_set(out_e, fd);
+            ready++;
+        }
+    }
+
+    if (bytes > 0U) {
+        if (urfds != 0U &&
+            copy_to_user_bytes(out_r, (void *)(uintptr_t)urfds, bytes) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+        if (uwfds != 0U &&
+            copy_to_user_bytes(out_w, (void *)(uintptr_t)uwfds, bytes) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+        if (uefds != 0U &&
+            copy_to_user_bytes(out_e, (void *)(uintptr_t)uefds, bytes) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+    }
+    regs[0] = (uint64_t)(int64_t)ready;
+}
+
+void epoll_create1_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->epoll_create1 == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    regs[0] = (uint64_t)g_file_ops->epoll_create1(
+        (int)(int32_t)regs[0]);
+}
+
+void epoll_ctl_handler(uint64_t regs[6], task_t *current)
+{
+    uint32_t events = 0U;
+    uint64_t data = 0U;
+    int op = (int)(int32_t)regs[1];
+
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->epoll_ctl == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (op == SYSCALL_LAB_EPOLL_CTL_ADD ||
+        op == SYSCALL_LAB_EPOLL_CTL_MOD) {
+        struct hostfs_epoll_event_abi ev;
+
+        if (regs[3] == 0U ||
+            copy_from_user_bytes((const void *)(uintptr_t)regs[3], &ev,
+                                 sizeof(ev)) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+        events = ev.events;
+        data = ev.data;
+    }
+    regs[0] = (uint64_t)g_file_ops->epoll_ctl(
+        (int)(int32_t)regs[0], op, (int)(int32_t)regs[2], events, data);
+}
+
+void epoll_pwait_handler(uint64_t regs[6], task_t *current)
+{
+    struct syscall_host_epoll_event kevents[HOSTFS_EPOLL_MAX_EVENTS];
+    void *uevents = (void *)(uintptr_t)regs[1];
+    int maxevents = (int)(int32_t)regs[2];
+    int timeout_ms = (int)(int32_t)regs[3];
+    uint64_t bytes;
+    int64_t rc;
+
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->epoll_pwait == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    if (maxevents <= 0 || uevents == NULL) {
+        regs[0] = (uint64_t)(int64_t)-EINVAL;
+        return;
+    }
+    if (maxevents > HOSTFS_EPOLL_MAX_EVENTS)
+        maxevents = HOSTFS_EPOLL_MAX_EVENTS;
+    bytes = (uint64_t)maxevents * sizeof(struct hostfs_epoll_event_abi);
+    if (!user_range_accessible(uevents, bytes)) {
+        regs[0] = (uint64_t)(int64_t)-EFAULT;
+        return;
+    }
+    rc = g_file_ops->epoll_pwait((int)(int32_t)regs[0], kevents,
+                                 maxevents, timeout_ms);
+    if (rc < 0) {
+        regs[0] = (uint64_t)rc;
+        return;
+    }
+    if (rc > maxevents)
+        rc = maxevents;
+    for (int64_t i = 0; i < rc; i++) {
+        struct hostfs_epoll_event_abi ev;
+
+        ev.events = kevents[i].events;
+        ev.data = kevents[i].data;
+        if (copy_to_user_bytes(&ev,
+                               (void *)(uintptr_t)((uint64_t)(uintptr_t)uevents +
+                               (uint64_t)i * sizeof(ev)),
+                               sizeof(ev)) < 0) {
+            regs[0] = (uint64_t)(int64_t)-EFAULT;
+            return;
+        }
+    }
+    regs[0] = (uint64_t)rc;
+}
+
+void eventfd2_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    if (g_file_ops == NULL || g_file_ops->eventfd2 == NULL) {
+        hostfs_enosys(regs);
+        return;
+    }
+    regs[0] = (uint64_t)g_file_ops->eventfd2((uint32_t)regs[0],
+                                             (int)(int32_t)regs[1]);
+}
+
+void chmod_handler(uint64_t regs[6], task_t *current, bool at)
+{
+    (void)current;
+    (void)at;
+    hostfs_enosys(regs);
+}
+
+void chown_handler(uint64_t regs[6], task_t *current, bool at)
+{
+    (void)current;
+    (void)at;
+    hostfs_enosys(regs);
+}
+
+void fchmod_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    hostfs_enosys(regs);
+}
+
+void fchown_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    hostfs_enosys(regs);
+}
+
+void utimensat_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    hostfs_enosys(regs);
+}
+
+void mount_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    hostfs_enosys(regs);
+}
+
+void umount2_handler(uint64_t regs[6], task_t *current)
+{
+    (void)current;
+    hostfs_enosys(regs);
+}
+
+#endif /* SYSCALL_LAB_ENABLE_FS && !SYSCALL_LAB_ENABLE_NATIVE_FS */
