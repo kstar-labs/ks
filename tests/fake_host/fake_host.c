@@ -2639,6 +2639,8 @@ static void test_ioctl(void)
     int *on = (int *)(void *)(g_umem + 0x6c0U);
     int *pipefds = (int *)(void *)(g_umem + 0x6c8U);
     char *readbuf = (char *)(g_umem + 0x6d0U);
+    int *pgrp_in = (int *)(void *)(g_umem + 0x6e0U);
+    int *pgrp_out = (int *)(void *)(g_umem + 0x6e4U);
 
     memset(t, 0, sizeof(*t));
     CHECK((int64_t)invoke_syscall(16, 1U, KS_TCGETS,
@@ -2659,6 +2661,24 @@ static void test_ioctl(void)
 
     CHECK((int64_t)invoke_syscall(16, 1U, 0xdeadbeefU, 0U,
                                   0, 0, 0) == -25);
+
+    *pgrp_in = 1234;
+    *pgrp_out = 0;
+    CHECK((int64_t)invoke_syscall(16, 1U, TIOCSPGRP,
+                                  (uint64_t)(uintptr_t)pgrp_in,
+                                  0, 0, 0) == 0);
+    CHECK((int64_t)invoke_syscall(16, 1U, TIOCGPGRP,
+                                  (uint64_t)(uintptr_t)pgrp_out,
+                                  0, 0, 0) == 0);
+    CHECK(*pgrp_out == 1234);
+    CHECK((int64_t)invoke_syscall(16, 1U, TIOCGPGRP, 0U,
+                                  0, 0, 0) == -EFAULT);
+    CHECK((int64_t)invoke_syscall(16, 1U, TIOCSPGRP, 0U,
+                                  0, 0, 0) == -EFAULT);
+    CHECK((int64_t)invoke_syscall(16, 1U, TIOCSCTTY, 0U,
+                                  0, 0, 0) == 0);
+    CHECK((int64_t)invoke_syscall(16, 1U, TIOCNOTTY, 0U,
+                                  0, 0, 0) == 0);
 
     CHECK((int64_t)invoke_syscall(293, (uint64_t)(uintptr_t)pipefds, 0U,
                                   0, 0, 0, 0) == 0);
