@@ -129,6 +129,8 @@ struct ks_host_task_policy {
     uint32_t pdeathsig;
     char name[KS_TASK_NAME_LEN];
     uint64_t start_time_ns;
+    uint64_t robust_list;
+    uint32_t personality;
 };
 
 struct ks_host_task_ops {
