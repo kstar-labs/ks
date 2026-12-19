@@ -9,7 +9,7 @@
 */
 #include "ks.h"
 #include "fs/kernel_stat.h"
-#include "linux/syscall_trace.h"
+#include "syscall_trace.h"
 #include "ks_string.h"
 
 extern void fake_platform_vprintf(const char *fmt, ks_va_list ap);

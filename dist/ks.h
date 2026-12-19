@@ -151,7 +151,7 @@ static inline bool arch_trap_frame_from_user(const void *frame_ptr)
 
 
 /* ============================================================================
- * public configuration: vendor/avatar-next/kernel/linux/ks_config.h
+ * public configuration: vendor/avatar-next/src/ks_config.h
  * ========================================================================== */
 
 /*
@@ -316,7 +316,7 @@ static inline void ks_abi_reset_frame_for_exec(trap_frame_t *frame, uint64_t ent
    include/ks_abi.h — 系统调用寄存器访问公共接口
 
    将 trap_frame 的架构差异封装在各架构子目录,
-   让 kernel/linux 代码只依赖统一 ABI 访问函数。
+   让 ks 代码只依赖统一 ABI 访问函数。
 */
 
 
@@ -1075,7 +1075,7 @@ int ks_log_write(const char *buf, uint64_t len);
 
 
 /* ============================================================================
- * public declarations: vendor/avatar-next/kernel/linux/syscall.h
+ * public declarations: vendor/avatar-next/src/syscall.h
  * ========================================================================== */
 
 /*
@@ -1085,7 +1085,7 @@ int ks_log_write(const char *buf, uint64_t len);
 */
 
 /*
-   kernel/linux/syscall.h - 系统调用接口定义
+   src/syscall.h - 系统调用接口定义
 */
 
 #ifndef KERNEL_SYSCALL_SYSCALL_H
@@ -1256,7 +1256,7 @@ uint64_t sys_mprotect(uint64_t addr, uint64_t len, int prot);
 
 
 /* ============================================================================
- * public declarations: vendor/avatar-next/kernel/linux/syscall_internal.h
+ * public declarations: vendor/avatar-next/src/syscall_internal.h
  * ========================================================================== */
 
 /*
@@ -1268,7 +1268,7 @@ uint64_t sys_mprotect(uint64_t addr, uint64_t len, int prot);
 /*
    syscall_internal.h - 内核 syscall 实现内部共享头
 
-   仅供 kernel/linux 目录下的 C 文件使用。包含：
+   仅供 src 目录下的 C 文件使用。包含：
      - Linux/x86 syscall 号常量
      - ioctl request 码
      - POSIX errno 值
@@ -1700,7 +1700,7 @@ void getrandom_handler(uint64_t regs[6]);
 void arch_prctl_handler(uint64_t regs[6], task_t *current);
 #endif
 
-/* ── 信号子系统(kernel/linux/core/signal.c)─────────────────────── */
+/* ── 信号子系统 (ks_host_core.c) ──────────────────────────────── */
 /* trap_frame_t 在各架构 include/arch/<arch>/exception.h 中定义为匿名 struct
    的 typedef, 无法前向声明, 因此这里直接 include。
 */
@@ -1865,7 +1865,7 @@ void shutdown_handler(uint64_t regs[6], task_t *current);
 /*
    include/fs/kernel_stat.h — Linux ABI struct stat + dirent64 定义
 
-   从 kernel/linux/syscall.c 提取, 供 syscall.c 和 pseudofs.c 共用。
+   从 syscall.c 提取, 供 syscall.c 和 pseudofs.c 共用。
    必须与 Linux 内核 ABI 完全匹配(用户态直接读取)。
 */
 #ifndef KERNEL_STAT_H
@@ -2056,8 +2056,8 @@ size_t strlen(const char *s);
 
    这里放“信号本身”的常量/结构、进程级 signal_struct 处置 API，以及
    向任务/进程组投递信号的 API。每线程的 pending/blocked 掩码与任务生命
-   周期绑定，字段仍在 task_t 里；syscall 入口在 kernel/linux/core/signal.c，
-   signal_struct 静态池在 kernel/linux/core/signal_struct.c。
+   周期绑定，字段仍在 task_t 里；相关策略由 host task/core ops 处理，
+   native 的 signal 实现已经移除。
 */
 
 
@@ -2150,7 +2150,7 @@ int task_send_signal_to_pgid(uint32_t pgid, int sig);
 
 
 /* ============================================================================
- * implementation helper: vendor/avatar-next/kernel/linux/ks_host_fs.h
+ * implementation helper: vendor/avatar-next/src/ks_host_fs.h
  * ========================================================================== */
 
 /*
@@ -2172,7 +2172,7 @@ void hostfs_statfs_handler(uint64_t regs[6], uint64_t syscall_num);
 
 
 /* ============================================================================
- * implementation helper: vendor/avatar-next/kernel/linux/ks_host_net.h
+ * implementation helper: vendor/avatar-next/src/ks_host_net.h
  * ========================================================================== */
 
 /*
@@ -2204,7 +2204,7 @@ void hostnet_recvmsg_handler(uint64_t regs[6]);
 
 
 /* ============================================================================
- * implementation helper: vendor/avatar-next/kernel/linux/syscall_trace.h
+ * implementation helper: vendor/avatar-next/src/syscall_trace.h
  * ========================================================================== */
 
 /*
@@ -2214,7 +2214,7 @@ void hostnet_recvmsg_handler(uint64_t regs[6]);
 */
 
 /*
-   kernel/linux/syscall_trace.h — 系统调用环形缓冲(strace 式事后回看)
+   src/syscall_trace.h — 系统调用环形缓冲(strace 式事后回看)
 
    解决的问题：用户态程序崩了, 想按 syscall 调用顺序定位, 但逐条打日志
    (KLOG_SYSCALL)有几个致命短板 ——
@@ -2308,7 +2308,7 @@ uint32_t syscall_trace_count(void);
 
 
 /* ============================================================================
- * implementation source: vendor/avatar-next/kernel/linux/syscall.c
+ * implementation source: vendor/avatar-next/src/syscall.c
  * ========================================================================== */
 
 /*
@@ -2353,9 +2353,9 @@ volatile uint32_t g_syscall_entry_count = 0;
    而不是在代码里猜。
 
    注意流式追踪只在 DEBUG 级, 且模块位放行时才输出；崩溃后回看请用环形缓冲
-   (kernel/linux/syscall_trace.c), 它常开, 不受等级影响。
+   (syscall_trace.c), 它常开, 不受等级影响。
 */
-/* syscall 号 → 名字在 kernel/linux/syscall_trace.c, 环形缓冲和流式追踪共用一份,
+/* syscall 号 → 名字在 syscall_trace.c, 环形缓冲和流式追踪共用一份,
    免得两边各维护一个迟早对不上的表。
 */
 
@@ -3145,7 +3145,7 @@ void ks_handler(trap_frame_t *frame)
 #endif
 
     /*
-       Host-backed mode: kernel/linux/core is not compiled. The switch keeps
+       Host-backed mode: the native core implementation has been removed. The switch keeps
        handler signatures with task_t for source compatibility, but the minimal
        host core ignores the pointer and uses ks_host_task_ops instead.
     */
@@ -3511,7 +3511,7 @@ void ks_handler(trap_frame_t *frame)
         break;
 #endif
 
-    /* --- 信号系统(实现位于 kernel/linux/signal.c)--- */
+    /* --- 信号系统(实现位于 ks_host_core.c)--- */
     case LINUX_SYS_RT_SIGACTION:
         sigaction_handler(regs, current);
         break;
@@ -4008,7 +4008,7 @@ void ks_handler(trap_frame_t *frame)
        这样 sigframe 里保存的帧已含有正确的 syscall 返回值。
 
        Stage 4B: 信号策略仍属于原始 avatar-next core。host-backed 模式下
-       kernel/linux/core 不编译，宿主在 syscall 返回路径自行处理 pending 信号。
+       host-backed core 不持有 native 状态，宿主在 syscall 返回路径自行处理 pending 信号。
     */
     if (ks_current_is_user_process())
         deliver_pending_signals(NULL, frame);
@@ -4141,7 +4141,7 @@ int64_t sys_gettimeofday(struct timeval *tv, void *tz)
 
 
 /* ============================================================================
- * implementation source: vendor/avatar-next/kernel/linux/syscall_trace.c
+ * implementation source: vendor/avatar-next/src/syscall_trace.c
  * ========================================================================== */
 
 /*
@@ -4151,7 +4151,7 @@ int64_t sys_gettimeofday(struct timeval *tv, void *tz)
 */
 
 /*
-   kernel/linux/syscall_trace.c — 系统调用环形缓冲的实现
+   src/syscall_trace.c — 系统调用环形缓冲的实现
 
    设计要点见 trace.h。这里只补充三个实现上的选择：
 
@@ -4633,7 +4633,7 @@ void syscall_trace_dump(uint16_t pid_filter, uint32_t max)
 
 
 /* ============================================================================
- * implementation source: vendor/avatar-next/kernel/linux/ks_host_memory.c
+ * implementation source: vendor/avatar-next/src/ks_host_memory.c
  * ========================================================================== */
 
 /*
@@ -4774,7 +4774,7 @@ uint64_t sys_mremap(uint64_t old_addr, uint64_t old_size, uint64_t new_size,
 
 
 /* ============================================================================
- * implementation source: vendor/avatar-next/kernel/linux/ks_host_system.c
+ * implementation source: vendor/avatar-next/src/ks_host_system.c
  * ========================================================================== */
 
 /*
@@ -4850,7 +4850,7 @@ int ks_shutdown(void)
 
 
 /* ============================================================================
- * implementation source: vendor/avatar-next/kernel/linux/ks_host_task.c
+ * implementation source: vendor/avatar-next/src/ks_host_task.c
  * ========================================================================== */
 
 /*
@@ -5181,7 +5181,7 @@ void ks_signal_saved_mask_set(uint64_t mask)
 
 
 /* ============================================================================
- * implementation source: vendor/avatar-next/kernel/linux/ks_host_core.c
+ * implementation source: vendor/avatar-next/src/ks_host_core.c
  * ========================================================================== */
 
 /*
@@ -5189,7 +5189,7 @@ void ks_signal_saved_mask_set(uint64_t mask)
 
    Host-backed core handlers.
 
-   The native kernel/linux/core implementation has been removed. These
+   The native core implementation has been removed. These
    symbols keep the syscall switch intact: identity, exit, yield, sleep,
    clone, wait, exec, signals, futex WAIT/WAKE and rlimit/umask/prctl/times
    policy use the host task port; remaining Linux process policy returns
@@ -6568,7 +6568,7 @@ void syscall_personality_handler(uint64_t regs[6], task_t *task)
 
 
 /* ============================================================================
- * implementation source: vendor/avatar-next/kernel/linux/ks_host_log.c
+ * implementation source: vendor/avatar-next/src/ks_host_log.c
  * ========================================================================== */
 
 /*
@@ -6628,7 +6628,7 @@ int ks_log_write(const char *buf, uint64_t len)
 
 
 /* ============================================================================
- * implementation source: vendor/avatar-next/kernel/linux/ks_host_fs.c
+ * implementation source: vendor/avatar-next/src/ks_host_fs.c
  * ========================================================================== */
 
 /*
@@ -8581,7 +8581,7 @@ void umount2_handler(uint64_t regs[6], task_t *current)
 
 
 /* ============================================================================
- * implementation source: vendor/avatar-next/kernel/linux/ks_host_net.c
+ * implementation source: vendor/avatar-next/src/ks_host_net.c
  * ========================================================================== */
 
 /*
@@ -9282,7 +9282,7 @@ void hostnet_recvmsg_handler(uint64_t regs[6])
 
 
 /* ============================================================================
- * implementation source: vendor/avatar-next/kernel/linux/mm/pmap_compat.c
+ * implementation source: vendor/avatar-next/src/pmap_compat.c
  * ========================================================================== */
 
 /*

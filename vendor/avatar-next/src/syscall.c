@@ -4,7 +4,7 @@
    Copyright (c) 2026 Avatar OS project
 */
 
-#include "linux/ks_config.h"
+#include "ks_config.h"
 #include "ks_host.h"
 
 /*
@@ -13,19 +13,19 @@
  */
 #if KS_ENABLE_FS
 #include "fs/kernel_stat.h"
-#include "linux/ks_host_fs.h"
+#include "ks_host_fs.h"
 #endif
 
 #if KS_ENABLE_NET
-#include "linux/ks_host_net.h"
+#include "ks_host_net.h"
 #endif
 
-#include "linux/syscall.h"
-#include "linux/syscall_internal.h"
+#include "syscall.h"
+#include "syscall_internal.h"
 
 /* ext4 镜像 write_time 作为墙上时钟基准，见 sys_gettimeofday()。 */
 static uint64_t g_wall_time_base_s;
-#include "linux/syscall_trace.h"
+#include "syscall_trace.h"
 #include "ks_log.h"
 #include "ks_string.h"
 #include "arch.h"
@@ -54,9 +54,9 @@ volatile uint32_t g_syscall_entry_count = 0;
    而不是在代码里猜。
 
    注意流式追踪只在 DEBUG 级, 且模块位放行时才输出；崩溃后回看请用环形缓冲
-   (kernel/linux/syscall_trace.c), 它常开, 不受等级影响。
+   (syscall_trace.c), 它常开, 不受等级影响。
 */
-/* syscall 号 → 名字在 kernel/linux/syscall_trace.c, 环形缓冲和流式追踪共用一份,
+/* syscall 号 → 名字在 syscall_trace.c, 环形缓冲和流式追踪共用一份,
    免得两边各维护一个迟早对不上的表。
 */
 
@@ -846,7 +846,7 @@ void ks_handler(trap_frame_t *frame)
 #endif
 
     /*
-       Host-backed mode: kernel/linux/core is not compiled. The switch keeps
+       Host-backed mode: the native core implementation has been removed. The switch keeps
        handler signatures with task_t for source compatibility, but the minimal
        host core ignores the pointer and uses ks_host_task_ops instead.
     */
@@ -1212,7 +1212,7 @@ void ks_handler(trap_frame_t *frame)
         break;
 #endif
 
-    /* --- 信号系统(实现位于 kernel/linux/signal.c)--- */
+    /* --- 信号系统(实现位于 ks_host_core.c)--- */
     case LINUX_SYS_RT_SIGACTION:
         sigaction_handler(regs, current);
         break;
@@ -1709,7 +1709,7 @@ void ks_handler(trap_frame_t *frame)
        这样 sigframe 里保存的帧已含有正确的 syscall 返回值。
 
        Stage 4B: 信号策略仍属于原始 avatar-next core。host-backed 模式下
-       kernel/linux/core 不编译，宿主在 syscall 返回路径自行处理 pending 信号。
+       host-backed core 不持有 native 状态，宿主在 syscall 返回路径自行处理 pending 信号。
     */
     if (ks_current_is_user_process())
         deliver_pending_signals(NULL, frame);

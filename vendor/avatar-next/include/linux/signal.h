@@ -12,8 +12,8 @@
 
    这里放“信号本身”的常量/结构、进程级 signal_struct 处置 API，以及
    向任务/进程组投递信号的 API。每线程的 pending/blocked 掩码与任务生命
-   周期绑定，字段仍在 task_t 里；syscall 入口在 kernel/linux/core/signal.c，
-   signal_struct 静态池在 kernel/linux/core/signal_struct.c。
+   周期绑定，字段仍在 task_t 里；相关策略由 host task/core ops 处理，
+   native 的 signal 实现已经移除。
 */
 
 #include "ktypes.h"

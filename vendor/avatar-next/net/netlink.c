@@ -5,7 +5,7 @@
 */
 
 /*
-   kernel/linux/net/netlink.c — rtnetlink（AF_NETLINK / NETLINK_ROUTE）
+   net/netlink.c — rtnetlink（AF_NETLINK / NETLINK_ROUTE）
 
    目标：让 busybox 的 `ip addr` / `ip link` / `ip route` 能直接工作，而不是
    自己维护一个私有的 ip 命令。dump 请求：

@@ -5,9 +5,9 @@
 */
 
 /*
-   kernel/linux/net/netlink.h — rtnetlink socket 的内核状态
+   net/netlink.h — rtnetlink socket 的内核状态
 
-   netlink socket 的收发在 kernel/linux/net/netlink.c；本头只暴露 ksocket
+   netlink socket 的收发在 net/netlink.c；本头只暴露 ksocket
    需要的字段和入口。当前实现是**只读 dump**（RTM_GETLINK/GETADDR/GETROUTE），
    够 busybox 的 `ip addr` / `ip link` / `ip route` 使用。
 */

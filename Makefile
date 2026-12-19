@@ -25,7 +25,7 @@ HOST_INCLUDE := $(FAKE_HOST)/include
 KTYPES_INCLUDE ?= ../ktypes/include
 VENDOR := vendor/avatar-next
 LIB_INCLUDE := $(VENDOR)/include
-LIB_KERNEL := $(VENDOR)/kernel
+LIB_SRC := $(VENDOR)/src
 
 ifeq ($(ARCH),x86_64)
 ARCH_CFLAGS := -DARCH_X86_64=1 -DARCH_AARCH64=0 -DARCH_RISCV64=0
@@ -34,16 +34,16 @@ $(error unsupported ARCH=$(ARCH); the fake host currently provides x86_64 header
 endif
 
 LIB_SOURCES := \
-	$(VENDOR)/kernel/linux/syscall.c \
-	$(VENDOR)/kernel/linux/syscall_trace.c \
-	$(VENDOR)/kernel/linux/ks_host_memory.c \
-	$(VENDOR)/kernel/linux/ks_host_system.c \
-	$(VENDOR)/kernel/linux/ks_host_task.c \
-	$(VENDOR)/kernel/linux/ks_host_core.c \
-	$(VENDOR)/kernel/linux/ks_host_log.c \
-	$(VENDOR)/kernel/linux/ks_host_fs.c \
-	$(VENDOR)/kernel/linux/ks_host_net.c \
-	$(VENDOR)/kernel/linux/mm/pmap_compat.c
+	$(VENDOR)/src/syscall.c \
+	$(VENDOR)/src/syscall_trace.c \
+	$(VENDOR)/src/ks_host_memory.c \
+	$(VENDOR)/src/ks_host_system.c \
+	$(VENDOR)/src/ks_host_task.c \
+	$(VENDOR)/src/ks_host_core.c \
+	$(VENDOR)/src/ks_host_log.c \
+	$(VENDOR)/src/ks_host_fs.c \
+	$(VENDOR)/src/ks_host_net.c \
+	$(VENDOR)/src/pmap_compat.c
 
 LIB_OBJS := $(patsubst $(VENDOR)/%.c,$(BUILD_DIR)/lib/%.o,$(LIB_SOURCES))
 LIB := $(BUILD_DIR)/libks.a
@@ -53,7 +53,7 @@ LIB_CFLAGS += -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns
 LIB_CFLAGS += -fno-stack-protector -fno-common -mno-red-zone
 LIB_CFLAGS += -mno-mmx -mno-sse -mno-sse2 -mno-80387
 LIB_CFLAGS += -nostdinc -I$(HOST_INCLUDE) -I$(KTYPES_INCLUDE)
-LIB_CFLAGS += -I$(LIB_INCLUDE) -I$(LIB_KERNEL)
+LIB_CFLAGS += -I$(LIB_INCLUDE) -I$(LIB_SRC)
 LIB_CFLAGS += $(ARCH_CFLAGS) -DKS_LOG_LEVEL=$(KS_LOG_LEVEL)
 LIB_CFLAGS += $(EXTRA_CFLAGS)
 export KTYPES_INCLUDE

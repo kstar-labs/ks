@@ -9,7 +9,7 @@
 */
 #include "ks_host.h"
 #include "ks_arg.h"
-#include "linux/syscall_internal.h"
+#include "syscall_internal.h"
 
 static const struct ks_host_log_ops *g_log_ops;
 

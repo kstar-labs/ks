@@ -9,7 +9,7 @@
    ks_host_* ops. The entry point is ks_handler(trap_frame_t *).
 
    Stage 5 still exposes the current ks ABI-number/errno header
-   (linux/syscall_internal.h) here; splitting out a minimal public numbers
+   (syscall_internal.h) here; splitting out a minimal public numbers
    header is follow-up cleanup that does not change the syscall surface.
 */
 #ifndef KS_H
@@ -20,8 +20,8 @@
 #include "exception.h"
 #include "ks_abi.h"
 #include "ks_host.h"
-#include "linux/ks_config.h"
-#include "linux/syscall_internal.h"
-#include "linux/syscall.h"
+#include "ks_config.h"
+#include "syscall_internal.h"
+#include "syscall.h"
 
 #endif /* KS_H */

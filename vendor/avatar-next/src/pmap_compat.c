@@ -11,7 +11,7 @@
    - getrandom_handler  — musl stack canary 等需要的伪随机
    - x86_write_msr / x86_write_fs_base — MSR 写入辅助(x86)
 */
-#include "linux/syscall_internal.h"
+#include "syscall_internal.h"
 #include "ks_host.h"
 
 #if ARCH_X86_64

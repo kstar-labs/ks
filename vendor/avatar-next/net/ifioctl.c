@@ -5,7 +5,7 @@
 */
 
 /*
-   kernel/linux/net/ifioctl.c — 传统 AF_INET socket ioctl 的 ifreq 接口
+   net/ifioctl.c — 传统 AF_INET socket ioctl 的 ifreq 接口
 
    为什么需要它：busybox 的 `ip` 走 rtnetlink（已经实现），但 `ifconfig`
    走的是 1990 年代那套 socket ioctl：

@@ -11,11 +11,11 @@
    User pointers are handled here through the host memory port. Paths and
    data buffers passed to the host are kernel addresses.
 */
-#include "linux/ks_config.h"
+#include "ks_config.h"
 
 #include "ks_host.h"
-#include "linux/syscall_internal.h"
-#include "linux/ks_host_fs.h"
+#include "syscall_internal.h"
+#include "ks_host_fs.h"
 #include "ks_string.h"
 
 #include "fs/kernel_stat.h"

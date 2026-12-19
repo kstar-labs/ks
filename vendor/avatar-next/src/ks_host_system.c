@@ -8,7 +8,7 @@
    Task/process/signal services are a later host port.
 */
 #include "ks_host.h"
-#include "linux/syscall_internal.h"
+#include "syscall_internal.h"
 
 static const struct ks_host_system_ops *g_system_ops;
 

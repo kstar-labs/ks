@@ -5,7 +5,7 @@
 */
 
 /*
-   kernel/linux/syscall_trace.c — 系统调用环形缓冲的实现
+   src/syscall_trace.c — 系统调用环形缓冲的实现
 
    设计要点见 trace.h。这里只补充三个实现上的选择：
 
@@ -20,9 +20,9 @@
       (用户传个非法地址就会让内核态读到坏地址 → #PF → 整机挂死, LTP 实测过)。
 */
 
-#include "linux/syscall_trace.h"
-#include "linux/syscall_internal.h" /* LINUX_SYS_*, copy_string_from_user */
-#include "linux/ks_config.h"
+#include "syscall_trace.h"
+#include "syscall_internal.h" /* LINUX_SYS_*, copy_string_from_user */
+#include "ks_config.h"
 #include "ks_host.h"
 #include "ks_log.h"
 

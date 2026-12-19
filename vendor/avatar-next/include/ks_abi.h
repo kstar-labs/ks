@@ -11,7 +11,7 @@
    include/ks_abi.h — 系统调用寄存器访问公共接口
 
    将 trap_frame 的架构差异封装在各架构子目录,
-   让 kernel/linux 代码只依赖统一 ABI 访问函数。
+   让 ks 代码只依赖统一 ABI 访问函数。
 */
 
 #include "arch.h"

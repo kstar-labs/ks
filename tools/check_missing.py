@@ -7,7 +7,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 VENDOR = ROOT / "vendor" / "avatar-next"
-CONFIG = VENDOR / "kernel" / "linux" / "ks_config.h"
+CONFIG = VENDOR / "src" / "ks_config.h"
 INCLUDE_RE = re.compile(r"^\s*#\s*include\s*([<\"])([^>\"]+)[>\"]")
 DEFINE_RE = re.compile(r"^\s*#\s*define\s+(KS_ENABLE_\w+)\s+(\d+)")
 
@@ -19,7 +19,7 @@ ARCHES = ("x86_64", "aarch64", "riscv64")
 # Native net files are retained as reference material only and are never part
 # of the host-only library, even when the host network frontend is enabled.
 ALWAYS_DISABLED_PREFIXES = {
-    ("kernel", "linux", "net"),
+    ("net",),
 }
 
 
@@ -56,8 +56,6 @@ def main() -> int:
     for arch in ARCHES:
         if arch != args.arch:
             disabled_prefixes.add(("include", "arch", arch))
-    if args.arch != "x86_64":
-        disabled_prefixes.add(("boot", "x86_64"))
 
     host_includes: list[Path] = []
     for value in args.host_include:
@@ -225,7 +223,7 @@ def main() -> int:
             candidates = [source.parent / header]
             candidates.extend(h / header for h in host_includes)
             candidates.append(VENDOR / "include" / header)
-            candidates.append(VENDOR / "kernel" / header)
+            candidates.append(VENDOR / "src" / header)
             found = next((c for c in candidates if c.exists()), None)
             if found is not None:
                 try:

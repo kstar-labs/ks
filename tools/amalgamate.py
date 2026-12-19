@@ -37,21 +37,21 @@ OUTER_GUARD = "KS_SINGLE_HEADER_H"
 PUBLIC_ROOT = "vendor/avatar-next/include/ks.h"
 
 SOURCES = [
-    "vendor/avatar-next/kernel/linux/syscall.c",
-    "vendor/avatar-next/kernel/linux/syscall_trace.c",
-    "vendor/avatar-next/kernel/linux/ks_host_memory.c",
-    "vendor/avatar-next/kernel/linux/ks_host_system.c",
-    "vendor/avatar-next/kernel/linux/ks_host_task.c",
-    "vendor/avatar-next/kernel/linux/ks_host_core.c",
-    "vendor/avatar-next/kernel/linux/ks_host_log.c",
-    "vendor/avatar-next/kernel/linux/ks_host_fs.c",
-    "vendor/avatar-next/kernel/linux/ks_host_net.c",
-    "vendor/avatar-next/kernel/linux/mm/pmap_compat.c",
+    "vendor/avatar-next/src/syscall.c",
+    "vendor/avatar-next/src/syscall_trace.c",
+    "vendor/avatar-next/src/ks_host_memory.c",
+    "vendor/avatar-next/src/ks_host_system.c",
+    "vendor/avatar-next/src/ks_host_task.c",
+    "vendor/avatar-next/src/ks_host_core.c",
+    "vendor/avatar-next/src/ks_host_log.c",
+    "vendor/avatar-next/src/ks_host_fs.c",
+    "vendor/avatar-next/src/ks_host_net.c",
+    "vendor/avatar-next/src/pmap_compat.c",
 ]
 
 INCLUDE_ROOTS = [
     ROOT / "vendor" / "avatar-next" / "include",
-    ROOT / "vendor" / "avatar-next" / "kernel",
+    ROOT / "vendor" / "avatar-next" / "src",
 ]
 
 # These are supplied by the single-header prelude, not merged from the host tree.
@@ -344,7 +344,7 @@ def generate() -> tuple[str, int, int, int]:
             if dep_rel not in public:
                 work.append(dep_rel)
 
-    config = "vendor/avatar-next/kernel/linux/ks_config.h"
+    config = "vendor/avatar-next/src/ks_config.h"
     if config not in public:
         raise AmalgamateError("public header set does not include ks_config.h")
 

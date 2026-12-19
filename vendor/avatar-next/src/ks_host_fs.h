@@ -8,7 +8,7 @@
 #define KERNEL_KS_HOST_FS_H
 
 #include "ktypes.h"
-#include "linux/syscall_internal.h"
+#include "syscall_internal.h"
 
 void hostfs_mkdirat_handler(uint64_t regs[6], task_t *current);
 void hostfs_ftruncate_handler(uint64_t regs[6], task_t *current);

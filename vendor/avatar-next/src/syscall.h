@@ -5,7 +5,7 @@
 */
 
 /*
-   kernel/linux/syscall.h - 系统调用接口定义
+   src/syscall.h - 系统调用接口定义
 */
 
 #ifndef KERNEL_SYSCALL_SYSCALL_H

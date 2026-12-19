@@ -7,9 +7,9 @@
    fs/path 与 mm/brk.c、mm/mmap.c 已移除；本文件是这些符号的唯一提供者。
 */
 #include "ks_host.h"
-#include "linux/syscall.h"
-#include "linux/syscall_internal.h"
-#include "linux/ks_config.h"
+#include "syscall.h"
+#include "syscall_internal.h"
+#include "ks_config.h"
 
 static const struct ks_host_memory_ops *g_memory_ops;
 

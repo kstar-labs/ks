@@ -15,7 +15,7 @@
      rtmsg         12 字节
      rtattr         4 字节 + payload
 
-   这些结构同时被内核（kernel/linux/net/netlink.c）和 socket syscall 层使用。
+   这些结构同时被 net/ 下的参考实现和 socket syscall 层使用。
 */
 
 #ifndef KERNEL_LINUX_NETLINK_H

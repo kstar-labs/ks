@@ -4,8 +4,8 @@
    Host-backed Linux socket frontend.  Copies user buffers/addresses into
    kernel buffers and forwards the operation to the host network port.
 */
-#include "linux/ks_host_net.h"
-#include "linux/syscall_internal.h"
+#include "ks_host_net.h"
+#include "syscall_internal.h"
 #include "ks_host.h"
 #include "ks_string.h"
 

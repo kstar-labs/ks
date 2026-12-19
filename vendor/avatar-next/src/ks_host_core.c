@@ -3,16 +3,16 @@
 
    Host-backed core handlers.
 
-   The native kernel/linux/core implementation has been removed. These
+   The native core implementation has been removed. These
    symbols keep the syscall switch intact: identity, exit, yield, sleep,
    clone, wait, exec, signals, futex WAIT/WAKE and rlimit/umask/prctl/times
    policy use the host task port; remaining Linux process policy returns
    -ENOSYS until it gets a host interface.
 */
-#include "linux/ks_config.h"
+#include "ks_config.h"
 
-#include "linux/syscall_internal.h"
-#include "linux/syscall.h"
+#include "syscall_internal.h"
+#include "syscall.h"
 #include "linux/signal.h"
 #include "ks_host.h"
 #include "ks_string.h"

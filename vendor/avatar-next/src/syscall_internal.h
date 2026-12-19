@@ -7,7 +7,7 @@
 /*
    syscall_internal.h - 内核 syscall 实现内部共享头
 
-   仅供 kernel/linux 目录下的 C 文件使用。包含：
+   仅供 src 目录下的 C 文件使用。包含：
      - Linux/x86 syscall 号常量
      - ioctl request 码
      - POSIX errno 值
@@ -442,7 +442,7 @@ void getrandom_handler(uint64_t regs[6]);
 void arch_prctl_handler(uint64_t regs[6], task_t *current);
 #endif
 
-/* ── 信号子系统(kernel/linux/core/signal.c)─────────────────────── */
+/* ── 信号子系统 (ks_host_core.c) ──────────────────────────────── */
 /* trap_frame_t 在各架构 include/arch/<arch>/exception.h 中定义为匿名 struct
    的 typedef, 无法前向声明, 因此这里直接 include。
 */

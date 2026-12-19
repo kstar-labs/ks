@@ -11,7 +11,7 @@
 ## 目录
 
 ```text
-vendor/avatar-next/   syscall 库源码与公开头（modular source of truth）
+vendor/avatar-next/   syscall 库源码（src/）、公开头（include/）和参考 net/
 tests/fake_host/      x86_64 fake host 与 388 项 smoke test
 tests/stb_check/      STB 单头的最小 freestanding host 与运行检查
 tools/check_missing.py  依赖/头文件审计
@@ -25,7 +25,9 @@ ROADMAP.md     历史设计与阶段记录
 
 需要 C11 编译器和 Python 3（只用于审计/STB 生成）。基础类型来自并排的
 `../ktypes/include/ktypes.h`；Makefile 默认设置
-`KTYPES_INCLUDE=../ktypes/include`，可用同名 make 变量或环境变量覆盖。x86_64
+`KTYPES_INCLUDE=../ktypes/include`，可用同名 make 变量或环境变量覆盖。
+模块化源码的公开头在 `vendor/avatar-next/include`，内部头在
+`vendor/avatar-next/src`；Makefile 同时加入这两个 include 路径。x86_64
 fake host：
 
 ```sh
