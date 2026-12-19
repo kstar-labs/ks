@@ -15,7 +15,7 @@ arch = ["any"]
 platform = ["any"]
 
 [[artifact]]
-from = "dist/ks.h"
+from = "build/single-header/ks.h"
 to = "include/ks.h"
 
 [[dependency]]

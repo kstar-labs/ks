@@ -4,7 +4,7 @@
 #   make lib          build the C library archive only
 #   make test         build and run the fake-host smoke test
 #   make audit        check include dependencies
-#   make single-header  generate dist/ks.h (STB-style release)
+#   make single-header  generate build/single-header/ks.h (STB-style release)
 #   make check-single-header  compile/link/run the generated single header
 #   make test-all     check-single-header + fake-host test + audit
 #   make clean

@@ -1,196 +1,122 @@
-# ks — 独立 Linux syscall ABI 库
+# ks-lab
 
-这是从 kt-demo 的 syscall-lab 独立出来的 ks 库工程，当前独立目录是 `ks-lab`。
-库负责 Linux syscall 号翻译、分发、用户指针检查、errno 处理以及 host port
-边界；具体进程、地址空间、文件系统和网络对象由宿主实现。
+`ks` 是 k* 内核库生态中的 Linux syscall ABI 库：负责 syscall 号翻译、分发、
+用户指针检查、errno 处理、signal/futex 等 ABI 语义，以及通过 host ops 把具体
+进程、地址空间、文件和网络对象留给宿主。当前版本 **0.3.0**。
 
-当前发布：**0.3.0**。源码在 `include/`、`src/`，native net 参考代码在 `net/`；`kt-demo`
-集成时期说明和历史设计记录保留在 [README.kt-demo-history.md](README.kt-demo-history.md)
-和 [ROADMAP.md](ROADMAP.md)。
+## 1. k* 库与 kpm
 
-## 目录
+k* 是一组面向裸机内核的独立库，公共基础类型来自 `ktypes`：
 
-```text
-include/              公开头文件（ks.h、ks_host.h、ABI shim、Linux ABI 类型）
-src/                  syscall 实现、host ports、配置和 pmap_compat
-net/                  native socket 参考代码，不参与构建
-tests/fake_host/      x86_64 fake host 与 388 项 smoke test
-tests/stb_check/      STB 单头的最小 freestanding host 与运行检查
-tools/check_missing.py  依赖/头文件审计
-tools/amalgamate.py     STB 单头生成器
-dist/ks.h      发布的 STB 单头（已生成，可提交）
-README.kt-demo-history.md  kt-demo 集成时期的历史说明
-ROADMAP.md     历史设计与阶段记录
-```
+| 库 | 作用 |
+|---|---|
+| `ktypes` | 固定宽度整数、地址类型、属性宏和基础工具宏，不依赖 libc |
+| `kb` | 早期入口、boot info、debug、AP 启动、关机/复位 |
+| `km` | 物理页分配、buddy/slab、页表/vmalloc、页缓存 |
+| `kt` | 任务、调度器、锁、时间运行时 |
+| `ks` | 本仓库；Linux syscall ABI 分发、用户指针检查、host port 边界 |
 
-## 模块化构建
+`kpm` 是 k* 的工作区/包管理器和轻量构建驱动：
 
-需要 C11 编译器和 Python 3（只用于审计/STB 生成）。基础类型来自并排的
-`../ktypes/include/ktypes.h`；Makefile 默认设置
-`KTYPES_INCLUDE=../ktypes/include`，可用同名 make 变量或环境变量覆盖。
-模块化源码的公开头在 `include/`，内部头在 `src/`；Makefile 同时加入这两个
-include 路径。x86_64 fake host：
+- `kpackage.toml` 描述包版本、生成器、artifact、支持范围和依赖；
+- `kpm.toml` 描述 workspace 和 target；`kpm.lock` 固定源码 commit、版本、产物哈希；
+- `kpm sync` 生成并校验 `.kpm/vendor`；`kpm build` 编译；`kpm run` 运行；
+- ks 发布 `include/ks.h` 单头；单头依赖 `ktypes`，并需要宿主实现 host ops。
 
-```sh
-make                  # 构建 build/libks.a 并运行 fake-host smoke
-make lib              # 只构建 libks.a
-make test             # 运行 388 项 fake-host smoke
-make audit            # include/模块依赖审计
-make single-header    # 生成 dist/ks.h
-make check-single-header  # 编译、链接并运行 STB 单头最小 host
-make test-all         # check-single-header + smoke + audit
-```
+唯一外部依赖是 `ktypes`。单头由 [tools/amalgamate.py](tools/amalgamate.py) 生成，
+核心源码位于 `src/`。
 
-当前验证基线：
+## 2. 支持的平台
 
-```text
-fake host smoke: PASS (388 checks, 0 failures)
-active source files: 27 (excluded by flags/arch: 8)
-resolved include paths: 19
-host-resolved include paths: 4
-missing include paths: 0
-headers behind disabled modules: 0
-```
+`ks` 是 host-only、架构/平台无关的库，`kpackage.toml` 声明
+`arch = ["any"]`、`platform = ["any"]`。宿主提供架构 ABI 适配和全部操作系统
+对象；ks 不直接操作页表、调度器、VFS 或 socket。
 
-## syscall 覆盖（0.3.0）
+| 项目 | 说明 |
+|---|---|
+| 默认 ABI | x86_64 原始 syscall 帧；STB 单头默认提供 x86_64 的 `trap_frame_t` |
+| 其他 ABI | `include/arch/aarch64/`、`include/arch/riscv64/` 的 ABI shim 保留在模块化源码中 |
+| 参考宿主 | x86_64 fake host：`tests/fake_host/`；单头独立检查：`tests/stb_check/` |
+| host ops | memory/system/log/task/file/net 六组；未注册的 op 对应 syscall 通常返回 `-ENOSYS` |
+| 功能门 | `KS_ENABLE_FS` 默认 1；`KS_ENABLE_PROC_CREATE`、`KS_ENABLE_EXEC`、`KS_ENABLE_NET` 默认 0 |
+| 历史参考 | `net/` 保留 native socket 参考代码，不参与构建 |
 
-```text
-x86_64 显式翻译 raw syscall                     169
-全功能宏 + host ops 全实现时有 handler 路径    127
-默认 STB 功能门（FS=1）有 handler 路径        107
-handler 固定 ENOSYS                             21
-显式桩                                          21
-```
+ks 是 host-only 库：native 的 core/fs/io/mm/exec 实现已移除，文件、进程和网络
+语义通过 `include/ks_host.h` 的 host ops 回调宿主。库不依赖 `kt`、`km` 或
+lwext4。
 
-`169 = 127 + 21 + 21`。默认功能门比全功能少 20 个：socket 族 16 个 +
-`clone/fork/vfork/execve` 4 个。Stage 10A 新增了 17 个文件元数据/链接/
-`statfs` syscall 的 host 接口和 handler。
+## 3. API
 
-当前 mykernel 宿主在 FS/PROC_CREATE/EXEC 打开、NET 关闭时使用库的 host
-handler 路径；其余 42 个是库侧固定 ENOSYS/显式桩，不是宿主能补的缺口。
+公共头在 [include/](include/)，主入口是 [include/ks.h](include/ks.h)。
 
-0.2.1 将宿主需要的 Linux signal 常量提升为公开 ABI；0.3.0 将工程/单头/
-实现宏和公开 API 统一改为 `ks` / `KS_*`：
-`KS_NSIG`、`KS_SIG_*`、`KS_SIG_DFL` 和 `KS_SIG_IGN`，见
-[include/ks_signal.h](include/ks_signal.h)。
+| 类别 | 主要接口 |
+|---|---|
+| syscall 分发 | `ks_handler(trap_frame_t *)`，按 ABI 解析 syscall 号并分发 |
+| ABI 帧 | `ks_abi_nr`、`ks_abi_arg`、`ks_abi_ip`、`ks_abi_user_sp`、`ks_abi_set_ret`、`ks_abi_reset_frame_for_exec` |
+| host ops 注册 | `ks_set_memory_ops`、`ks_set_system_ops`、`ks_set_task_ops`、`ks_set_log_ops`、`ks_set_file_ops`、`ks_set_net_ops` |
+| signal/futex | `ks_signal_state`、`ks_signal_mask_get/set`、`ks_signal_saved_mask_get/set`、`ks_send_signal`、`ks_futex_wait/wake` |
+| 日志/辅助 | `ks_log_printf`、`ks_log_format`、`ks_current_*`、`ks_task_policy*`、`ks_syscall_latency` |
+| 配置/版本 | `KS_ENABLE_*`、`KS_HOST_SHIM`、`KS_PROVIDE_STRING`、`KS_IMPLEMENTATION`、`KS_VERSION_*` |
 
-## STB 单头用法
-
-`dist/ks.h` 是 STB 风格单头：在恰好一个翻译单元中定义
-`KS_IMPLEMENTATION`，其它翻译单元只包含头文件。
+宿主接入顺序：
 
 ```c
 /* host.c：恰好一次 */
 #define KS_IMPLEMENTATION
 #include "ks.h"
 
-/* other.c */
-#include "ks.h"
+/* 启动阶段 */
+ks_set_memory_ops(&memory_ops);
+ks_set_system_ops(&system_ops);
+ks_set_task_ops(&task_ops);
+ks_set_log_ops(&log_ops);
+/* 按需注册 file/net ops */
+
+/* syscall 入口 */
+ks_handler(&frame);
 ```
 
-单头依赖 `ktypes.h` 提供 `uint*_t/int*_t/size_t/bool`、宽度限制和类型宏；
-默认 prelude 提供 x86_64 的 `trap_frame_t`。库暴露
-`ks_handler(trap_frame_t *)`、6 组 host ops 以及 Linux ABI 结构/常量。
-版本由 `KS_VERSION_{MAJOR,MINOR,PATCH}` 和 `KS_VERSION_STRING` 提供。
-使用单头时，ktypes 的 include 目录必须在编译器搜索路径中。
+host ops 的具体契约在 [include/ks_host.h](include/ks_host.h)；各架构的 ABI 结构在
+`include/arch/`。单头模式下 `KTYPES_INCLUDE` 必须指向 `ktypes.h` 所在目录。
 
-### host 需要做的事
+## 4. 添加新平台与运行测试
 
-1. 将 ktypes 的 `include` 目录加入编译搜索路径；
-2. 在启动阶段注册 host ops：
-   `ks_set_memory_ops()`、`ks_set_system_ops()`、
-   `ks_set_task_ops()`、`ks_set_log_ops()`，需要文件和网络
-   时再注册 file/net ops；
-3. 在 syscall 入口构造 `trap_frame_t` 并调用 `ks_handler(&frame)`；
-4. 退出、clone、wait、exec、signal、futex 等 syscall 通过 task ops 回调宿主；
-5. 文件/网络 syscall 通过 file/net ops 回调宿主，库不直接持有 VFS 或 socket。
+### 添加新宿主/架构
 
-`ks_host.h` 的契约当前有 121 个函数指针（memory 17、system 8、log 3、
-task 38、file 40、net 15）。独立库的 fake host 注册了 77/121（只实现
-smoke 需要的 ops，未注册 net）。未注册的 op 对应的 syscall 通常返回
-`-ENOSYS`，`link`/`linkat` 在缺少 linkat op 时返回 `-EPERM` 以保留
-dropbear 回退。当前 mykernel 宿主注册 103/121（memory 17、system 7、
-log 1、task 38、file 40；net 未注册）。
+1. 在 `include/arch/<arch>/ks_abi.h` 和宿主侧提供该架构的 `trap_frame_t`/ABI shim；
+2. 实现 [include/ks_host.h](include/ks_host.h) 中需要的 host ops；
+3. 在启动阶段注册 ops，并在 syscall 入口构造帧后调用 `ks_handler()`；
+4. 按宿主能力设置 `KS_ENABLE_FS`、`KS_ENABLE_PROC_CREATE`、`KS_ENABLE_EXEC`、
+   `KS_ENABLE_NET`；
+5. 在 `tests/fake_host/` 增加 fake host 覆盖，并更新 `Makefile`/测试脚本；
+6. 单头的 ABI prelude、功能门和 host shim 由 `tools/stb_prelude.h` 控制；
+7. 更新 [kpackage.toml](kpackage.toml) 的支持范围（核心默认 `any`）。
 
-### 高级选项
+`ks` 不实现自己的进程、文件或网络后端；新增平台时主要工作是 ABI shim 和 host
+ops，不要把 VFS/socket/调度器状态塞进库内。
 
-- `KS_HOST_SHIM`：在包含头文件前定义，表示宿主自己提供 `ARCH_X86_64` 和
-  `trap_frame_t`；基础类型仍由 ktypes 提供，默认 x86_64 trap-frame prelude
-  不生效。
-- `KS_PROVIDE_STRING=1`：在实现翻译单元启用库自带的
-  `memcpy/memset/strlen`，使用 `-nostdlib` 时可不依赖宿主 libc。默认 0，
-  由宿主提供。
-- 单头的默认 x86_64 支持；AArch64/RISC-V 的 ABI 目录仍保留在
-  modular 源码中，但不在 0.3.0 STB 单头内。
+### 运行测试
 
-### 功能门
+依赖：C 编译器、`make`、Python 3。
 
-`KS_ENABLE_FS` 默认为 1；`KS_ENABLE_PROC_CREATE`、`KS_ENABLE_EXEC`、
-`KS_ENABLE_NET` 默认为 0。
-可以在包含单头前定义：
-
-```c
-#define KS_ENABLE_PROC_CREATE 1
-#define KS_ENABLE_EXEC 1
-#define KS_ENABLE_NET 1
-#define KS_IMPLEMENTATION
-#include "ks.h"
+```sh
+make lib                    # 只构建 build/libks.a
+make test                   # x86_64 fake host smoke（388 项检查）
+make audit                  # include/模块依赖审计
+make single-header          # 生成 build/single-header/ks.h
+make check-single-header    # 编译/链接/运行单头，并检查第二个翻译单元
+make test-all               # check-single-header + test + audit
 ```
 
-依赖关系：`NET` 需要 `FS`，`PROC_CREATE`/`EXEC` 需要 `FS`。ks 是
-host-only 库：native 的 core/fs/io/mm/exec 实现已经移除，所有子系统都
-通过 `ks_host_*_ops` 调用宿主；net native 代码暂时保留作为后续 host net
-实现的参考，不参与构建。历史 stage 文档中的 native 说明仅作为设计记录。
-
-## STB 单头检查
-
-`make check-single-header` 会用 `-nostdinc -ffreestanding -nostdlib` 编译
-单头，注册最小 host ops，并实际运行 `getpid`、`getuid`、`uname`、`statfs` 四个
-syscall；它还验证没有 linkat host op 时 `link` 仍返回 `-EPERM`，以及第二个
-翻译单元可以重复包含头文件且不产生定义冲突。
-
-生成器/检查器：
+单头生成和检查脚本：
 
 - [tools/amalgamate.py](tools/amalgamate.py)
 - [tests/check_single_header.py](tests/check_single_header.py)
 
-## kt-demo 集成
+更多文档：
 
-`task_lab_demo/kt-demo` 已按 kpm workspace 的方式消费本工程：
+- [docs/kt-demo-history.md](docs/kt-demo-history.md)：kt-demo 集成时期的历史说明
+- [docs/roadmap.md](docs/roadmap.md)：历史阶段路线
+- [docs/avatar-next-commit.txt](docs/avatar-next-commit.txt)：设计来源的 avatar commit
 
-- `kt-demo/vendor/kpm/ks/include/ks.h`：本工程 `dist/ks.h` 的 kpm vendor 副本；
-- `kt-demo/ports/ks/include/ks_host.h`：设置 `KS_HOST_SHIM` 并提供
-  arch/trap-frame；基础类型由 ktypes 提供；
-- `kt-demo/ports/ks/ks_impl.c`：唯一定义 `KS_IMPLEMENTATION` 的 TU，打包成
-  `build/libks.a`；
-- `kt-demo/ports/ks/ks_ops.c`：kt-demo 对六组 `ks_host_*_ops` 的契约表与注册；
-  kernel 侧后端在 `kt-demo/kernel/user/user_mode.c` 和
-  `kt-demo/kernel/fs/host_fs.c`；
-- 更新流程：先在本工程跑 `make test-all` 并提交，再到 kt-demo 执行
-  `kpm sync --update`。不要直接改 kpm vendor 里的单头。旧 `syscall-lab`
-  名字只保留在历史记录中。
-
-## 依赖边界
-
-库本身只依赖：
-
-- `ktypes` 提供的基础类型、宽度限制和类型宏；
-- `ks_host.h` 的 host ops 和 signal state/policy 结构；
-- 架构 ABI shim 和 `trap_frame_t`；
-- 可选的 `memcpy/memset/strlen`。
-
-库不依赖 kt、km、lwext4 或具体调度器。宿主提供的 memory、task、file、
-net ops 才是这些后端的接入点；host ops 的当前契约和注册计数见上文。
-
-## 历史与限制
-
-- 这是从 kt-demo 独立出的工程；`README.kt-demo-history.md` 和 `ROADMAP.md`
-  保留为历史记录，其中会提到已被移除的 native 实现、kt-demo、km、lwext4
-  等；历史阶段报告已经删除，旧文档中的链接可能失效；
-- 单头默认支持 x86_64 host-only；native core/fs/io/mm/exec 已删除，net native 仅作参考保留；
-- 库的 syscall 语义仍有已知边界（如不完整的 setuid/groups、无 COW、无真实
-  网络栈等），详见历史记录和 `ROADMAP.md`。
-
-## 许可
-
-MIT，见 [LICENSE](LICENSE)。版本号见 [VERSION](VERSION)。
+许可证：MIT，见 [LICENSE](LICENSE)。版本号见 [VERSION](VERSION)。

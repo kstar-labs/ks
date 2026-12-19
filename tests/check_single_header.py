@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-HEADER = ROOT / "dist" / "ks.h"
+HEADER = ROOT / "build" / "single-header" / "ks.h"
 
 
 def ktypes_include() -> Path:
@@ -75,7 +75,7 @@ def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
 def main() -> int:
     if not HEADER.is_file():
         print(
-            "single-header check: dist/ks.h is missing; "
+            "single-header check: build/single-header/ks.h is missing; "
             "run 'make single-header' first",
             file=sys.stderr,
         )

@@ -1,5 +1,5 @@
 > 历史说明：这是独立工程之前、位于 `task_lab_demo/kt-demo/syscall-lab`
-> 内的原始 README，保留为阶段和历史证据。当前入口见 [README.md](README.md)。
+> 内的原始 README，保留为阶段和历史证据。当前入口见 [README.md](../README.md)。
 
 # syscall-lab
 
@@ -14,7 +14,7 @@
 `getdents64`、`eventfd2`、`epoll` 与最小 TTY ioctl；信号 `EINTR`、fcntl
 文件锁和目录 dirfd 等增强留到后续阶段。
 
-- 阶段路线见 [ROADMAP.md](ROADMAP.md)；
+- 阶段路线见 [roadmap.md](roadmap.md)；
 - **阶段完成汇总**见 [docs/final-status.md](docs/final-status.md)；
 - **syscall 接入数量与 libsyscall 依赖梳理**见
   [docs/syscall-inventory-dependencies.md](docs/syscall-inventory-dependencies.md)；
@@ -60,7 +60,7 @@
 ## 来源
 
 - 源仓库：`/home/ajax/Desktop/Project/Kernel/avatar-next`
-- commit：见 [`vendor/avatar-next/COMMIT.txt`](vendor/avatar-next/COMMIT.txt)
+- commit：见 [`avatar-next-commit.txt`](avatar-next-commit.txt)
 - 拷贝范围：
   - `kernel/linux/**`：syscall 主分发、trace、Linux process/信号/fs/io/mm/net/exec 支持；
   - `include/linux/**`：Linux personality 的本地头；

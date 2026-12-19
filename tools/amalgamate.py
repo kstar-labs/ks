@@ -28,7 +28,7 @@ def ktypes_include() -> Path:
     if not path.is_absolute():
         path = ROOT / path
     return path.resolve()
-DEFAULT_OUTPUT = ROOT / "dist" / "ks.h"
+DEFAULT_OUTPUT = ROOT / "build" / "single-header" / "ks.h"
 VERSION_FILE = ROOT / "VERSION"
 LICENSE_FILE = ROOT / "LICENSE"
 PRELUDE_FILE = ROOT / "tools" / "stb_prelude.h"
