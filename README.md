@@ -4,9 +4,9 @@
 库负责 Linux syscall 号翻译、分发、用户指针检查、errno 处理以及 host port
 边界；具体进程、地址空间、文件系统和网络对象由宿主实现。
 
-当前发布：**0.3.0**。源码与历史阶段日志保留在 `vendor/avatar-next/` 和
-`docs/`；`kt-demo` 集成时期的说明保留在
-[README.kt-demo-history.md](README.kt-demo-history.md)。
+当前发布：**0.3.0**。源码保留在 `vendor/avatar-next/`；`kt-demo`
+集成时期说明和历史设计记录保留在 [README.kt-demo-history.md](README.kt-demo-history.md)
+和 [ROADMAP.md](ROADMAP.md)。
 
 ## 目录
 
@@ -17,7 +17,8 @@ tests/stb_check/      STB 单头的最小 freestanding host 与运行检查
 tools/check_missing.py  依赖/头文件审计
 tools/amalgamate.py     STB 单头生成器
 dist/ks.h      发布的 STB 单头（已生成，可提交）
-docs/                  历史阶段报告、依赖梳理与 Stage 10A 语义
+README.kt-demo-history.md  kt-demo 集成时期的历史说明
+ROADMAP.md     历史设计与阶段记录
 ```
 
 ## 模块化构建
@@ -41,9 +42,9 @@ make test-all         # check-single-header + smoke + audit
 
 ```text
 fake host smoke: PASS (388 checks, 0 failures)
-active source files: 30 (excluded by flags/arch: 8)
-resolved include paths: 20
-host-resolved include paths: 5
+active source files: 27 (excluded by flags/arch: 8)
+resolved include paths: 19
+host-resolved include paths: 4
 missing include paths: 0
 headers behind disabled modules: 0
 ```
@@ -60,12 +61,10 @@ handler 固定 ENOSYS                             21
 
 `169 = 127 + 21 + 21`。默认功能门比全功能少 20 个：socket 族 16 个 +
 `clone/fork/vfork/execve` 4 个。Stage 10A 新增了 17 个文件元数据/链接/
-`statfs` syscall 的 host 接口和 handler，详见
-[docs/stage10a-file-metadata.md](docs/stage10a-file-metadata.md)。
+`statfs` syscall 的 host 接口和 handler。
 
-kt-demo 现在注册全部 106 个 host ops（四个功能宏也全部打开），因此达到
-这 127 个可用 handler 路径的上限；其余 42 个是库侧固定 ENOSYS/显式桩，
-不是宿主能补的缺口。
+当前 mykernel 宿主在 FS/PROC_CREATE/EXEC 打开、NET 关闭时使用库的 host
+handler 路径；其余 42 个是库侧固定 ENOSYS/显式桩，不是宿主能补的缺口。
 
 0.2.1 将宿主需要的 Linux signal 常量提升为公开 ABI；0.3.0 将工程/单头/
 实现宏和公开 API 统一改为 `ks` / `KS_*`：
@@ -103,17 +102,12 @@ kt-demo 现在注册全部 106 个 host ops（四个功能宏也全部打开）�
 4. 退出、clone、wait、exec、signal、futex 等 syscall 通过 task ops 回调宿主；
 5. 文件/网络 syscall 通过 file/net ops 回调宿主，库不直接持有 VFS 或 socket。
 
-`ks_host.h` 的契约当前有 106 个函数指针（Stage 10A 后；memory 15、
-system 8、log 3、task 27、file 38、net 15）。独立库的 fake host 注册了
-62/106（它只实现 smoke 需要的 ops，未注册 net；Stage 10A 新增的 11 个
-file ops 已全部覆盖）。未注册的 op 对应的 syscall 通常返回 `-ENOSYS`，
-`link`/`linkat` 在缺少 linkat op 时返回 `-EPERM` 以保留 dropbear 回退。
-当前 kt-demo 宿主注册 106/106（memory 15、system 8、log 3、task 27、
-file 38、net 15；Stage 10A 的 11 个新 file ops 已全部接入），在四个功能宏
-全开时达到库的 127 个可用 handler 路径上限；历史 95-op 快照的缺口见
-[docs/syscall-inventory-dependencies.md](docs/syscall-inventory-dependencies.md)；
-Stage 10A 新增的 11 个 file ops 及其语义见
-[docs/stage10a-file-metadata.md](docs/stage10a-file-metadata.md)。
+`ks_host.h` 的契约当前有 121 个函数指针（memory 17、system 8、log 3、
+task 38、file 40、net 15）。独立库的 fake host 注册了 77/121（只实现
+smoke 需要的 ops，未注册 net）。未注册的 op 对应的 syscall 通常返回
+`-ENOSYS`，`link`/`linkat` 在缺少 linkat op 时返回 `-EPERM` 以保留
+dropbear 回退。当前 mykernel 宿主注册 103/121（memory 17、system 7、
+log 1、task 38、file 40；net 未注册）。
 
 ### 高级选项
 
@@ -123,7 +117,7 @@ Stage 10A 新增的 11 个 file ops 及其语义见
 - `KS_PROVIDE_STRING=1`：在实现翻译单元启用库自带的
   `memcpy/memset/strlen`，使用 `-nostdlib` 时可不依赖宿主 libc。默认 0，
   由宿主提供。
-- 单头的默认 x86_64 支持；AArch64/RISC-V 的 native ABI 目录仍保留在
+- 单头的默认 x86_64 支持；AArch64/RISC-V 的 ABI 目录仍保留在
   modular 源码中，但不在 0.3.0 STB 单头内。
 
 ### 功能门
@@ -156,7 +150,6 @@ syscall；它还验证没有 linkat host op 时 `link` 仍返回 `-EPERM`，以�
 
 - [tools/amalgamate.py](tools/amalgamate.py)
 - [tests/check_single_header.py](tests/check_single_header.py)
-- [docs/stb-release.md](docs/stb-release.md)
 
 ## kt-demo 集成
 
@@ -172,9 +165,7 @@ syscall；它还验证没有 linkat host op 时 `link` 仍返回 `-EPERM`，以�
   `kt-demo/kernel/fs/host_fs.c`；
 - 更新流程：先在本工程跑 `make test-all` 并提交，再到 kt-demo 执行
   `kpm sync --update`。不要直接改 kpm vendor 里的单头。旧 `syscall-lab`
-  名字只保留在历史标签和阶段文档中。
-- 历史 stage 文档里的 `host/...` 链接对应布局整理前的 kt-demo 路径；当前目录
-  以本节的 `vendor/kpm/ks/...`、`ports/ks` 和 `kernel/...` 为准。
+  名字只保留在历史记录中。
 
 ## 依赖边界
 
@@ -185,20 +176,17 @@ syscall；它还验证没有 linkat host op 时 `link` 仍返回 `-EPERM`，以�
 - 架构 ABI shim 和 `trap_frame_t`；
 - 可选的 `memcpy/memset/strlen`。
 
-库不依赖 kt、km、lwext4 或具体调度器。demo/真实宿主提供的 memory、task、
-file、net ops 才是这些后端的接入点。完整的 syscall 覆盖、host ops 缺口和
-迁移建议见 [docs/syscall-inventory-dependencies.md](docs/syscall-inventory-dependencies.md)，
-Stage 10A 的当前 host ops 语义矩阵见
-[docs/stage10a-file-metadata.md](docs/stage10a-file-metadata.md)。
+库不依赖 kt、km、lwext4 或具体调度器。宿主提供的 memory、task、file、
+net ops 才是这些后端的接入点；host ops 的当前契约和注册计数见上文。
 
 ## 历史与限制
 
-- 这是从 kt-demo 独立出的工程；历史阶段日志和 Stage 7–9I 集成报告保留在
-  `docs/`，其中会提到 kt-demo、km、lwext4 等宿主实现。阶段汇总见
-  [docs/final-status.md](docs/final-status.md)；
+- 这是从 kt-demo 独立出的工程；`README.kt-demo-history.md` 和 `ROADMAP.md`
+  保留为历史记录，其中会提到已被移除的 native 实现、kt-demo、km、lwext4
+  等；历史阶段报告已经删除，旧文档中的链接可能失效；
 - 单头默认支持 x86_64 host-only；native core/fs/io/mm/exec 已删除，net native 仅作参考保留；
 - 库的 syscall 语义仍有已知边界（如不完整的 setuid/groups、无 COW、无真实
-  网络栈等），详见依赖梳理文档和 `ROADMAP.md`。
+  网络栈等），详见历史记录和 `ROADMAP.md`。
 
 ## 许可
 

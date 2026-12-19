@@ -19,8 +19,7 @@ host ops 调用宿主。
 - `kernel/time/`：tick、hrtimer、ITIMER 核心；timer/sleep 字段可被 RT 复用；
 - `fs/vfs/`、`net/`：通用 VFS 与网络栈（native net 仅参考保留）。
 
-`include/ks_abi.h` 和 `boot/<arch>/` 里的 syscall 入口是**架构机制**，
-保留通用命名；它们只负责把寄存器现场交给本目录的 Linux 分发器。
+`include/ks_abi.h` 是架构 ABI shim，宿主提供 syscall 入口并把寄存器现场
+交给本目录的 Linux 分发器；库本身只暴露 `ks_handler(trap_frame_t *)`。
 
-本目录只实现当前需要的 Linux ABI 子集，不是完整 Linux；完整度分类见
-`docs/SYSCALL_IMPLEMENTATION.md`。
+本目录只实现当前需要的 Linux ABI 子集，不是完整 Linux。

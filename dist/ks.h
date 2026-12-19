@@ -270,7 +270,7 @@ static inline uint64_t ks_abi_user_sp(const trap_frame_t *frame)
    ks_abi_reset_frame_for_exec - execve 成功后把 trap frame 重置成
    新程序的初始用户现场
 
-   syscall_wrapper.S 的返回路径用 trap frame 里的 RCX/R11/RSP 做 sysretq，
+   宿主 syscall 入口的返回路径用 trap frame 里的 RCX/R11/RSP 做 sysretq，
    所以入口/栈/标志位都从这里取。FP 状态没有 per-task 保存，不在本函数
    范围内(和现有首次进入路径一致)。CS/SS 保持入口压入的 0x2B/0x23。
 */
