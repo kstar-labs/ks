@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
-"""Report headers referenced by the vendored Linux ABI module that are absent."""
+"""Report headers referenced by the ks Linux ABI module that are absent."""
 from pathlib import Path
 import argparse
 import re
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-VENDOR = ROOT / "vendor" / "avatar-next"
-CONFIG = VENDOR / "src" / "ks_config.h"
+SOURCE_ROOTS = (ROOT / "include", ROOT / "src", ROOT / "net")
+CONFIG = ROOT / "src" / "ks_config.h"
 INCLUDE_RE = re.compile(r"^\s*#\s*include\s*([<\"])([^>\"]+)[>\"]")
 DEFINE_RE = re.compile(r"^\s*#\s*define\s+(KS_ENABLE_\w+)\s+(\d+)")
 
 ARCHES = ("x86_64", "aarch64", "riscv64")
 
-# A disabled subsystem also disables implementation directories that belong to
-# that subsystem. The header stays in the vendor tree; active files that still
-# include it are reported as "disabled" dependencies, not as missing headers.
+# The native net directory is retained as reference material only and is never
+# part of the host-only library, even when the host network frontend is enabled.
 # Native net files are retained as reference material only and are never part
 # of the host-only library, even when the host network frontend is enabled.
 ALWAYS_DISABLED_PREFIXES = {
@@ -65,12 +64,12 @@ def main() -> int:
         host_includes.append(p.resolve())
 
     all_files = sorted(
-        p for p in VENDOR.rglob("*")
+        p for root in SOURCE_ROOTS for p in root.rglob("*")
         if p.suffix in {".c", ".h", ".S"}
     )
 
     def disabled(path: Path) -> bool:
-        rel = path.relative_to(VENDOR).parts
+        rel = path.relative_to(ROOT).parts
         return any(rel[:len(prefix)] == prefix for prefix in disabled_prefixes)
 
     active = [p for p in all_files if not disabled(p)]
@@ -222,22 +221,20 @@ def main() -> int:
         for header in source_includes(text):
             candidates = [source.parent / header]
             candidates.extend(h / header for h in host_includes)
-            candidates.append(VENDOR / "include" / header)
-            candidates.append(VENDOR / "src" / header)
+            candidates.append(ROOT / "include" / header)
+            candidates.append(ROOT / "src" / header)
             found = next((c for c in candidates if c.exists()), None)
             if found is not None:
-                try:
-                    found.relative_to(VENDOR)
-                except ValueError:
+                if not any(found.is_relative_to(root) for root in SOURCE_ROOTS):
                     host_resolved.add(header)
                     resolved.add(header)
                     continue
                 if disabled(found):
-                    hidden.setdefault(header, set()).add(str(source.relative_to(VENDOR)))
+                    hidden.setdefault(header, set()).add(str(source.relative_to(ROOT)))
                 else:
                     resolved.add(header)
                 continue
-            missing.setdefault(header, set()).add(str(source.relative_to(VENDOR)))
+            missing.setdefault(header, set()).add(str(source.relative_to(ROOT)))
 
     print(f"module flags: {flags}")
     print("arch: " + " ".join(
@@ -259,7 +256,7 @@ def main() -> int:
             print(f"  {header}: {shown}")
         print()
 
-    dump("MISSING (not found in vendor or host include paths):", missing)
+    dump("MISSING (not found in include or host include paths):", missing)
     dump("DISABLED MODULE DEPENDENCIES (still referenced by active files):", hidden)
     return 0
 

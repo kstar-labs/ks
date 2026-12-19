@@ -23,9 +23,8 @@ EXTRA_CFLAGS ?=
 FAKE_HOST := tests/fake_host
 HOST_INCLUDE := $(FAKE_HOST)/include
 KTYPES_INCLUDE ?= ../ktypes/include
-VENDOR := vendor/avatar-next
-LIB_INCLUDE := $(VENDOR)/include
-LIB_SRC := $(VENDOR)/src
+LIB_INCLUDE := include
+LIB_SRC := src
 
 ifeq ($(ARCH),x86_64)
 ARCH_CFLAGS := -DARCH_X86_64=1 -DARCH_AARCH64=0 -DARCH_RISCV64=0
@@ -34,18 +33,18 @@ $(error unsupported ARCH=$(ARCH); the fake host currently provides x86_64 header
 endif
 
 LIB_SOURCES := \
-	$(VENDOR)/src/syscall.c \
-	$(VENDOR)/src/syscall_trace.c \
-	$(VENDOR)/src/ks_host_memory.c \
-	$(VENDOR)/src/ks_host_system.c \
-	$(VENDOR)/src/ks_host_task.c \
-	$(VENDOR)/src/ks_host_core.c \
-	$(VENDOR)/src/ks_host_log.c \
-	$(VENDOR)/src/ks_host_fs.c \
-	$(VENDOR)/src/ks_host_net.c \
-	$(VENDOR)/src/pmap_compat.c
+	$(LIB_SRC)/syscall.c \
+	$(LIB_SRC)/syscall_trace.c \
+	$(LIB_SRC)/ks_host_memory.c \
+	$(LIB_SRC)/ks_host_system.c \
+	$(LIB_SRC)/ks_host_task.c \
+	$(LIB_SRC)/ks_host_core.c \
+	$(LIB_SRC)/ks_host_log.c \
+	$(LIB_SRC)/ks_host_fs.c \
+	$(LIB_SRC)/ks_host_net.c \
+	$(LIB_SRC)/pmap_compat.c
 
-LIB_OBJS := $(patsubst $(VENDOR)/%.c,$(BUILD_DIR)/lib/%.o,$(LIB_SOURCES))
+LIB_OBJS := $(patsubst $(LIB_SRC)/%.c,$(BUILD_DIR)/lib/%.o,$(LIB_SOURCES))
 LIB := $(BUILD_DIR)/libks.a
 
 LIB_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror
@@ -80,7 +79,7 @@ $(LIB): $(LIB_OBJS)
 	@mkdir -p $(dir $@)
 	$(AR) rcs $@ $^
 
-$(BUILD_DIR)/lib/%.o: $(VENDOR)/%.c Makefile
+$(BUILD_DIR)/lib/%.o: $(LIB_SRC)/%.c Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(LIB_CFLAGS) -c $< -o $@
 

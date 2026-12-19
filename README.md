@@ -4,14 +4,16 @@
 库负责 Linux syscall 号翻译、分发、用户指针检查、errno 处理以及 host port
 边界；具体进程、地址空间、文件系统和网络对象由宿主实现。
 
-当前发布：**0.3.0**。源码保留在 `vendor/avatar-next/`；`kt-demo`
+当前发布：**0.3.0**。源码在 `include/`、`src/`，native net 参考代码在 `net/`；`kt-demo`
 集成时期说明和历史设计记录保留在 [README.kt-demo-history.md](README.kt-demo-history.md)
 和 [ROADMAP.md](ROADMAP.md)。
 
 ## 目录
 
 ```text
-vendor/avatar-next/   syscall 库源码（src/）、公开头（include/）和参考 net/
+include/              公开头文件（ks.h、ks_host.h、ABI shim、Linux ABI 类型）
+src/                  syscall 实现、host ports、配置和 pmap_compat
+net/                  native socket 参考代码，不参与构建
 tests/fake_host/      x86_64 fake host 与 388 项 smoke test
 tests/stb_check/      STB 单头的最小 freestanding host 与运行检查
 tools/check_missing.py  依赖/头文件审计
@@ -26,9 +28,8 @@ ROADMAP.md     历史设计与阶段记录
 需要 C11 编译器和 Python 3（只用于审计/STB 生成）。基础类型来自并排的
 `../ktypes/include/ktypes.h`；Makefile 默认设置
 `KTYPES_INCLUDE=../ktypes/include`，可用同名 make 变量或环境变量覆盖。
-模块化源码的公开头在 `vendor/avatar-next/include`，内部头在
-`vendor/avatar-next/src`；Makefile 同时加入这两个 include 路径。x86_64
-fake host：
+模块化源码的公开头在 `include/`，内部头在 `src/`；Makefile 同时加入这两个
+include 路径。x86_64 fake host：
 
 ```sh
 make                  # 构建 build/libks.a 并运行 fake-host smoke
@@ -71,7 +72,7 @@ handler 路径；其余 42 个是库侧固定 ENOSYS/显式桩，不是宿主能
 0.2.1 将宿主需要的 Linux signal 常量提升为公开 ABI；0.3.0 将工程/单头/
 实现宏和公开 API 统一改为 `ks` / `KS_*`：
 `KS_NSIG`、`KS_SIG_*`、`KS_SIG_DFL` 和 `KS_SIG_IGN`，见
-[vendor/avatar-next/include/ks_signal.h](vendor/avatar-next/include/ks_signal.h)。
+[include/ks_signal.h](include/ks_signal.h)。
 
 ## STB 单头用法
 
