@@ -1,13 +1,12 @@
 /*
    SPDX-License-Identifier: MIT
 
-   Host-backed file/fd syscall frontend (Stage 7).
+   Host-backed file/fd syscall frontend.
 
-   When KS_ENABLE_FS=1 and KS_ENABLE_NATIVE_FS=0, the
-   avatar-next fs/io tree is not compiled. These handlers keep the original
-   syscall switch and implement the file ABI through
-   struct ks_host_file_ops. The host owns the per-process fd table,
-   path resolution, console/file objects and filesystem backend.
+   The native avatar-next fs/io tree has been removed. These handlers keep the
+   syscall switch and implement the file ABI through struct ks_host_file_ops.
+   The host owns the per-process fd table, path resolution, console/file
+   objects and filesystem backend.
 
    User pointers are handled here through the host memory port. Paths and
    data buffers passed to the host are kernel addresses.
@@ -30,7 +29,7 @@ void ks_set_file_ops(const struct ks_host_file_ops *ops)
     g_file_ops = ops;
 }
 
-#if KS_ENABLE_FS && !KS_ENABLE_NATIVE_FS
+#if KS_ENABLE_FS
 
 #define HOSTFS_PATH_MAX 512
 #define HOSTFS_IO_CHUNK 1024
@@ -1938,4 +1937,4 @@ void umount2_handler(uint64_t regs[6], task_t *current)
                                             (int)(int32_t)regs[1]);
 }
 
-#endif /* KS_ENABLE_FS && !KS_ENABLE_NATIVE_FS */
+#endif

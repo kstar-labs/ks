@@ -1,20 +1,16 @@
 /*
    SPDX-License-Identifier: MIT
 
-   Minimal host-backed core handlers (Stage 4B).
+   Host-backed core handlers.
 
-   When KS_ENABLE_NATIVE_TASK is 0, kernel/linux/core is not part of
-   the library. These symbols keep the syscall switch intact: identity, exit,
-   yield, sleep, clone (fork and CLONE_VM threads), wait, exec, signals,
-   futex WAIT/WAKE and rlimit/umask/prctl/times policy use the host task port;
-   remaining Linux process policy returns -ENOSYS until it gets a host interface.
-
-   Original implementations remain in kernel/linux/core behind
-   KS_ENABLE_NATIVE_TASK.
+   The native kernel/linux/core implementation has been removed. These
+   symbols keep the syscall switch intact: identity, exit, yield, sleep,
+   clone, wait, exec, signals, futex WAIT/WAKE and rlimit/umask/prctl/times
+   policy use the host task port; remaining Linux process policy returns
+   -ENOSYS until it gets a host interface.
 */
 #include "linux/ks_config.h"
 
-#if !KS_ENABLE_NATIVE_TASK
 #include "linux/syscall_internal.h"
 #include "linux/syscall.h"
 #include "linux/signal.h"
@@ -231,7 +227,7 @@ void host_execveat_handler(uint64_t regs[6], trap_frame_t *frame)
     regs[0] = (uint64_t)hostcore_exec_common((int)(int32_t)regs[0], regs[1],
                                              regs[2], regs[3], flags, frame);
 }
-#endif /* KS_ENABLE_EXEC */
+#endif
 
 #if KS_ENABLE_PROC_CREATE
 void host_clone_handler(uint64_t regs[6], trap_frame_t *frame)
@@ -1367,4 +1363,3 @@ void syscall_personality_handler(uint64_t regs[6], task_t *task)
         policy->personality = persona;
     regs[0] = (uint64_t)old;
 }
-#endif /* !KS_ENABLE_NATIVE_TASK */

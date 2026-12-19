@@ -50,7 +50,7 @@ void ks_set_net_ops(const struct ks_host_net_ops *ops)
     g_net_ops = ops;
 }
 
-#if KS_ENABLE_NET && !KS_ENABLE_NATIVE_NET
+#if KS_ENABLE_NET
 
 static bool hostnet_available(void)
 {
@@ -687,4 +687,4 @@ void hostnet_recvmsg_handler(uint64_t regs[6])
     regs[0] = (uint64_t)rc;
 }
 
-#endif /* KS_ENABLE_NET && !KS_ENABLE_NATIVE_NET */
+#endif

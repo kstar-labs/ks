@@ -384,12 +384,6 @@ def generate() -> tuple[str, int, int, int]:
 
     parts.append(section("public configuration", config))
     parts.append(strip_includes(config))
-    parts.append(
-        "\n#if KS_ENABLE_NATIVE_TASK || KS_ENABLE_NATIVE_FS || \\\n"
-        "    KS_ENABLE_NATIVE_NET || KS_ENABLE_MM\n"
-        "#error \"ks STB single header supports host-backed x86_64 mode only\"\n"
-        "#endif\n"
-    )
 
     for path in public_order:
         parts.append(section("public declarations", path))

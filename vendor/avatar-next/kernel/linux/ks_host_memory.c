@@ -3,9 +3,8 @@
 
    syscall-host memory port.
 
-   库的用户内存访问和进程地址空间操作只通过这里调用宿主。原生
-   fs/path 的 copy_* 以及 mm/brk.c、mm/mmap.c 在对应模块打开时提供同名
-   实现；关闭时由本文件提供 host-backed 版本。
+   库的用户内存访问和进程地址空间操作只通过这里调用宿主。原 native
+   fs/path 与 mm/brk.c、mm/mmap.c 已移除；本文件是这些符号的唯一提供者。
 */
 #include "ks_host.h"
 #include "linux/syscall.h"
@@ -60,8 +59,6 @@ void ks_free(void *ptr)
         g_memory_ops->free(ptr);
 }
 
-#if !KS_ENABLE_NATIVE_FS
-/* The native fs/path implementation is the other provider of these symbols. */
 int copy_string_from_user(const char *ustr, char *kbuf, int maxlen)
 {
     if (g_memory_ops == NULL || g_memory_ops->copy_string_from_user == NULL)
@@ -96,10 +93,7 @@ bool user_range_accessible(const void *ptr, uint64_t len)
         return false;
     return g_memory_ops->user_range_accessible(ptr, len);
 }
-#endif /* !KS_ENABLE_NATIVE_FS */
 
-#if !KS_ENABLE_MM
-/* Native brk/mmap files are the other providers of these symbols. */
 void *sys_brk(void *addr)
 {
     if (g_memory_ops == NULL || g_memory_ops->brk == NULL)
@@ -143,4 +137,3 @@ uint64_t sys_mremap(uint64_t old_addr, uint64_t old_size, uint64_t new_size,
         return (uint64_t)(int64_t)-ENOSYS;
     return g_memory_ops->mremap(old_addr, old_size, new_size, flags, new_addr);
 }
-#endif /* !KS_ENABLE_MM */

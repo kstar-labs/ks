@@ -4,9 +4,9 @@
    syscall-host task port (Stage 4B).
 
    The syscall library only needs a small current-task view for its host-backed
-   core: identity, TLS base, CPU accounting, sleep, exit and yield. Signals, futex,
-   process creation and the rest of avatar-next's task policy remain in the
-   original kernel/linux/core tree behind KS_ENABLE_NATIVE_TASK.
+   core: identity, TLS base, CPU accounting, sleep, exit and yield. Signals,
+   futex, process creation and the rest of the task policy are provided by the
+   host task port.
 */
 #include "ks_host.h"
 #include "linux/syscall_internal.h"

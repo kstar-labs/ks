@@ -464,11 +464,9 @@ void tgkill_handler(uint64_t regs[6]);
 void exit_handler(uint64_t regs[6]) __attribute__((noreturn));
 void exit_group_handler(uint64_t regs[6]) __attribute__((noreturn));
 void clone_handler(uint64_t regs[6], task_t *parent, trap_frame_t *frame);
-#if !KS_ENABLE_NATIVE_TASK
 void host_clone_handler(uint64_t regs[6], trap_frame_t *frame);
 void host_execve_handler(uint64_t regs[6], trap_frame_t *frame);
 void host_execveat_handler(uint64_t regs[6], trap_frame_t *frame);
-#endif
 void execve_handler(uint64_t regs[6], trap_frame_t *frame);
 void execveat_handler(uint64_t regs[6], trap_frame_t *frame);
 void wait_handler(uint64_t regs[6], task_t *me);
@@ -589,4 +587,4 @@ void shutdown_handler(uint64_t regs[6], task_t *current);
 #define AVATAR_SYS_COMPLETION_COMPLETE 0x7FFF1001ULL
 #define AVATAR_SYS_COMPLETION_RESET    0x7FFF1002ULL
 
-#endif /* KERNEL_SYSCALL_INTERNAL_H */
+#endif

@@ -12,7 +12,7 @@
 
 ```text
 vendor/avatar-next/   syscall 库源码与公开头（modular source of truth）
-tests/fake_host/      x86_64 fake host 与 239 项 smoke test
+tests/fake_host/      x86_64 fake host 与 388 项 smoke test
 tests/stb_check/      STB 单头的最小 freestanding host 与运行检查
 tools/check_missing.py  依赖/头文件审计
 tools/amalgamate.py     STB 单头生成器
@@ -30,7 +30,7 @@ fake host：
 ```sh
 make                  # 构建 build/libks.a 并运行 fake-host smoke
 make lib              # 只构建 libks.a
-make test             # 运行 239 项 fake-host smoke
+make test             # 运行 388 项 fake-host smoke
 make audit            # include/模块依赖审计
 make single-header    # 生成 dist/ks.h
 make check-single-header  # 编译、链接并运行 STB 单头最小 host
@@ -40,8 +40,8 @@ make test-all         # check-single-header + smoke + audit
 当前验证基线：
 
 ```text
-fake host smoke: PASS (239 checks, 0 failures)
-active source files: 29 (excluded by flags/arch: 45)
+fake host smoke: PASS (388 checks, 0 failures)
+active source files: 30 (excluded by flags/arch: 8)
 resolved include paths: 20
 host-resolved include paths: 5
 missing include paths: 0
@@ -140,10 +140,10 @@ Stage 10A 新增的 11 个 file ops 及其语义见
 #include "ks.h"
 ```
 
-依赖关系：`NET` 需要 `FS`，`PROC_CREATE`/`EXEC` 需要 `FS`。STB 单头只支持
-host-backed 模式；`KS_ENABLE_NATIVE_TASK`/`KS_ENABLE_NATIVE_FS`/
-`KS_ENABLE_NATIVE_NET`/`KS_ENABLE_MM` 为 1 会触发
-编译期错误。native 原始实现仍保留在 modular 源码和 `ROADMAP.md` 中。
+依赖关系：`NET` 需要 `FS`，`PROC_CREATE`/`EXEC` 需要 `FS`。ks 是
+host-only 库：native 的 core/fs/io/mm/exec 实现已经移除，所有子系统都
+通过 `ks_host_*_ops` 调用宿主；net native 代码暂时保留作为后续 host net
+实现的参考，不参与构建。历史 stage 文档中的 native 说明仅作为设计记录。
 
 ## STB 单头检查
 
@@ -196,7 +196,7 @@ Stage 10A 的当前 host ops 语义矩阵见
 - 这是从 kt-demo 独立出的工程；历史阶段日志和 Stage 7–9I 集成报告保留在
   `docs/`，其中会提到 kt-demo、km、lwext4 等宿主实现。阶段汇总见
   [docs/final-status.md](docs/final-status.md)；
-- 单头默认支持 x86_64 host-backed；未包含 native avatar-next core/fs/net；
+- 单头默认支持 x86_64 host-only；native core/fs/io/mm/exec 已删除，net native 仅作参考保留；
 - 库的 syscall 语义仍有已知边界（如不完整的 setuid/groups、无 COW、无真实
   网络栈等），详见依赖梳理文档和 `ROADMAP.md`。
 

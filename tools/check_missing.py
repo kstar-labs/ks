@@ -16,13 +16,10 @@ ARCHES = ("x86_64", "aarch64", "riscv64")
 # A disabled subsystem also disables implementation directories that belong to
 # that subsystem. The header stays in the vendor tree; active files that still
 # include it are reported as "disabled" dependencies, not as missing headers.
-DISABLED_PREFIXES = {
-    "KS_ENABLE_NATIVE_TASK": (("kernel", "linux", "core"),),
-    "KS_ENABLE_NATIVE_FS": (("kernel", "linux", "fs"), ("kernel", "linux", "io")),
-    "KS_ENABLE_MM": (("kernel", "linux", "mm", "brk.c"),
-                              ("kernel", "linux", "mm", "mmap.c")),
-    "KS_ENABLE_NET": (("kernel", "linux", "net"),),
-    "KS_ENABLE_EXEC": (("kernel", "linux", "exec"), ("include", "linux", "exec.h")),
+# Native net files are retained as reference material only and are never part
+# of the host-only library, even when the host network frontend is enabled.
+ALWAYS_DISABLED_PREFIXES = {
+    ("kernel", "linux", "net"),
 }
 
 
@@ -52,10 +49,7 @@ def main() -> int:
     for arch in ARCHES:
         conditions[f"ARCH_{arch.upper()}"] = 1 if arch == args.arch else 0
 
-    disabled_prefixes = set()
-    for flag, prefixes in DISABLED_PREFIXES.items():
-        if flags.get(flag, 0) == 0:
-            disabled_prefixes.update(prefixes)
+    disabled_prefixes = set(ALWAYS_DISABLED_PREFIXES)
 
     # The audit is target-specific. AArch64 headers are not dependencies of an
     # x86_64 build, and the x86_64 assembly entry is not part of a non-x86 build.
