@@ -28,6 +28,14 @@ def ktypes_include() -> Path:
     if not path.is_absolute():
         path = ROOT / path
     return path.resolve()
+
+
+def kproc_include() -> Path:
+    raw = os.environ.get("KPROC_INCLUDE")
+    path = Path(raw) if raw else ROOT.parent / "kproc" / "include"
+    if not path.is_absolute():
+        path = ROOT / path
+    return path.resolve()
 DEFAULT_OUTPUT = ROOT / "build" / "single-header" / "ks.h"
 VERSION_FILE = ROOT / "VERSION"
 LICENSE_FILE = ROOT / "LICENSE"
@@ -115,6 +123,7 @@ def discover_headers() -> set[str]:
         "-nostdinc",
         f"-I{ROOT / 'tests' / 'fake_host' / 'include'}",
         f"-I{ktypes_include()}",
+        f"-I{kproc_include()}",
         f"-I{ROOT / 'include'}",
         f"-I{ROOT / 'src'}",
         "-DARCH_X86_64=1",
@@ -297,8 +306,9 @@ def preamble(version: str) -> str:
         " *   In every other translation unit:",
         " *     #include \"ks.h\"",
         " *",
-        " * This header depends on ktypes.h for its base types; include the",
-        " * ktypes include directory on the compiler search path.",
+        " * This header depends on ktypes.h for base types and kproc.h for the",
+        " * Linux per-process state types; put both include directories on the",
+        " * compiler search path.",
         " *",
         " * The release is x86_64 host-backed mode. The host supplies the host ops",
         " * in ks_host.h and typically calls ks_handler(trap_frame_t *)",
@@ -434,7 +444,7 @@ def generate() -> tuple[str, int, int, int]:
             continue
         match = INCLUDE_RE.match(line)
         if (match is None or match.group(1) != '"' or
-                match.group(2) not in {"ktypes.h"}):
+                match.group(2) not in {"ktypes.h", "kproc.h"}):
             raise AmalgamateError(
                 "generated header still contains an unexpected active #include"
             )

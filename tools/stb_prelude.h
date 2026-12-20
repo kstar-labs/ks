@@ -2,7 +2,8 @@
  * Default x86_64 portability shim for the ks STB header.
  *
  * Base scalar types, limits and type helpers come from ktypes.h, which is a
- * compile-time dependency of ks. This prelude still supplies x86_64
+ * compile-time dependency of ks. Linux signal/policy state types come from
+ * kproc.h. This prelude still supplies x86_64
  * architecture selection and, unless KS_HOST_SHIM is defined, a default
  * trap_frame_t.
  *
@@ -12,6 +13,7 @@
  * single-header release because the embedded syscall ABI is x86_64.
  */
 #include "ktypes.h"
+#include "kproc.h"
 
 #ifndef KS_HOST_SHIM
 

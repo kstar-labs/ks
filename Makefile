@@ -23,6 +23,7 @@ EXTRA_CFLAGS ?=
 FAKE_HOST := tests/fake_host
 HOST_INCLUDE := $(FAKE_HOST)/include
 KTYPES_INCLUDE ?= ../ktypes/include
+KPROC_INCLUDE ?= ../kproc/include
 LIB_INCLUDE := include
 LIB_SRC := src
 
@@ -51,11 +52,12 @@ LIB_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror
 LIB_CFLAGS += -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns
 LIB_CFLAGS += -fno-stack-protector -fno-common -mno-red-zone
 LIB_CFLAGS += -mno-mmx -mno-sse -mno-sse2 -mno-80387
-LIB_CFLAGS += -nostdinc -I$(HOST_INCLUDE) -I$(KTYPES_INCLUDE)
+LIB_CFLAGS += -nostdinc -I$(HOST_INCLUDE) -I$(KTYPES_INCLUDE) -I$(KPROC_INCLUDE)
 LIB_CFLAGS += -I$(LIB_INCLUDE) -I$(LIB_SRC)
 LIB_CFLAGS += $(ARCH_CFLAGS) -DKS_LOG_LEVEL=$(KS_LOG_LEVEL)
 LIB_CFLAGS += $(EXTRA_CFLAGS)
 export KTYPES_INCLUDE
+export KPROC_INCLUDE
 
 TEST_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror -MMD -MP $(EXTRA_CFLAGS)
 
@@ -97,7 +99,7 @@ $(TEST_BIN): $(FAKE_HOST_OBJS) $(LIB)
 
 audit:
 	./tools/check_missing.py --arch $(ARCH) --host-include $(HOST_INCLUDE) \
-		--host-include $(KTYPES_INCLUDE)
+		--host-include $(KTYPES_INCLUDE) --host-include $(KPROC_INCLUDE)
 
 single-header:
 	CC="$(CC)" python3 tools/amalgamate.py

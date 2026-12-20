@@ -27,7 +27,16 @@ def ktypes_include() -> Path:
     return path.resolve()
 
 
+def kproc_include() -> Path:
+    raw = os.environ.get("KPROC_INCLUDE")
+    path = Path(raw) if raw else ROOT.parent / "kproc" / "include"
+    if not path.is_absolute():
+        path = ROOT / path
+    return path.resolve()
+
+
 KTYPES_INCLUDE = ktypes_include()
+KPROC_INCLUDE = kproc_include()
 CHECK_DIR = ROOT / "tests" / "stb_check"
 
 COMPILE_FLAGS = [
@@ -85,6 +94,7 @@ def main() -> int:
         tmp_path = Path(tmp)
         include = f"-I{HEADER.parent}"
         ktypes = f"-I{KTYPES_INCLUDE}"
+        kproc = f"-I{KPROC_INCLUDE}"
 
         objects: list[Path] = []
         for source in ("impl.c", "entry.c", "decl_probe.c"):
@@ -95,6 +105,7 @@ def main() -> int:
                     *COMPILE_FLAGS,
                     include,
                     ktypes,
+                    kproc,
                     "-c",
                     str(CHECK_DIR / source),
                     "-o",
@@ -123,6 +134,7 @@ def main() -> int:
                 *COMPILE_FLAGS,
                 include,
                 ktypes,
+                kproc,
                 f"-I{ROOT / 'tests' / 'fake_host' / 'include'}",
                 "-c",
                 str(CHECK_DIR / "host_shim_probe.c"),

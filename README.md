@@ -2,7 +2,8 @@
 
 `ks` 是 k* 内核库生态中的 Linux syscall ABI 库：负责 syscall 号翻译、分发、
 用户指针检查、errno 处理、signal/futex 等 ABI 语义，以及通过 host ops 把具体
-进程、地址空间、文件和网络对象留给宿主。当前版本 **0.3.0**。
+进程、地址空间、文件和网络对象留给宿主。每进程 Linux signal/task-policy 状态
+类型由 `kproc` 提供，`ks` 用 `ks_host_*` 兼容宏复用。当前版本 **0.5.0**。
 
 ## 1. k* 库与 kpm
 
@@ -15,16 +16,19 @@ k* 是一组面向裸机内核的独立库，公共基础类型来自 `ktypes`�
 | `km` | 物理页分配、buddy/slab、页表/vmalloc、页缓存 |
 | `kt` | 任务、调度器、锁、时间运行时 |
 | `ks` | 本仓库；Linux syscall ABI 分发、用户指针检查、host port 边界 |
+| `kproc` | Linux 每进程状态、fd 表、用户地址空间/ELF，以及 `ks_host_*` 状态类型定义 |
 
 `kpm` 是 k* 的工作区/包管理器和轻量构建驱动：
 
 - `kpackage.toml` 描述包版本、生成器、artifact、支持范围和依赖；
 - `kpm.toml` 描述 workspace 和 target；`kpm.lock` 固定源码 commit、版本、产物哈希；
 - `kpm sync` 生成并校验 `.kpm/vendor`；`kpm build` 编译；`kpm run` 运行；
-- ks 发布 `include/ks.h` 单头；单头依赖 `ktypes`，并需要宿主实现 host ops。
+- ks 发布 `include/ks.h` 单头；单头依赖 `ktypes` 和 `kproc`，并需要宿主实现 host ops。
 
-唯一外部依赖是 `ktypes`。单头由 [tools/amalgamate.py](tools/amalgamate.py) 生成，
-核心源码位于 `src/`。
+依赖 `ktypes` 和 `kproc`。单头由 [tools/amalgamate.py](tools/amalgamate.py) 生成，
+核心源码位于 `src/`。`kproc` 提供 `ks_host_signal_state`/`ks_host_task_policy`
+等类型（真实类型为 `kproc_signal_state`/`kproc_task_policy`）；`ks.h` 因此需要
+`ktypes.h` 和 `kproc.h` 两个头文件在 include 路径上。
 
 ## 2. 支持的平台
 
@@ -43,7 +47,7 @@ k* 是一组面向裸机内核的独立库，公共基础类型来自 `ktypes`�
 
 ks 是 host-only 库：native 的 core/fs/io/mm/exec 实现已移除，文件、进程和网络
 语义通过 `include/ks_host.h` 的 host ops 回调宿主。库不依赖 `kt`、`km` 或
-lwext4。
+lwext4；它依赖 `kproc` 的 Linux 每进程状态类型，但不依赖 `kproc` 的实现代码。
 
 ## 3. API
 
@@ -77,7 +81,9 @@ ks_handler(&frame);
 ```
 
 host ops 的具体契约在 [include/ks_host.h](include/ks_host.h)；各架构的 ABI 结构在
-`include/arch/`。单头模式下 `KTYPES_INCLUDE` 必须指向 `ktypes.h` 所在目录。
+`include/arch/`。单头模式下 `KTYPES_INCLUDE` 和 `KPROC_INCLUDE` 必须分别指向
+`ktypes.h`、`kproc.h` 所在目录；构建模块化源码时 Makefile 默认使用
+`../ktypes/include` 和 `../kproc/include`。
 
 ## 4. 添加新平台与运行测试
 
@@ -92,12 +98,13 @@ host ops 的具体契约在 [include/ks_host.h](include/ks_host.h)；各架构�
 6. 单头的 ABI prelude、功能门和 host shim 由 `tools/stb_prelude.h` 控制；
 7. 更新 [kpackage.toml](kpackage.toml) 的支持范围（核心默认 `any`）。
 
-`ks` 不实现自己的进程、文件或网络后端；新增平台时主要工作是 ABI shim 和 host
-ops，不要把 VFS/socket/调度器状态塞进库内。
+`ks` 不实现自己的进程、文件或网络后端；Linux per-process 状态类型由 `kproc`
+持有，具体对象和调度器仍由宿主提供。新增平台时主要工作是 ABI shim 和 host ops，
+不要把 VFS/socket/调度器状态塞进库内。
 
 ### 运行测试
 
-依赖：C 编译器、`make`、Python 3。
+依赖：C 编译器、`make`、Python 3、`kproc` 头文件（默认 `../kproc/include`）。
 
 ```sh
 make lib                    # 只构建 build/libks.a

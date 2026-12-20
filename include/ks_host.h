@@ -12,8 +12,8 @@
    所有操作都通过宿主注册。未注册对应函数时，库返回失败（EFAULT/ENOSYS/0）。
    Stage 3 加入内存接口，Stage 4A 加入时间/CPU/平台/RT 系统接口，Stage 4B
    加入最小的 task/current/identity/exit/yield/TLS 接口，Stage 4C 加入日志/控制台
-   接口，Stage 7 加入文件/fd 接口。完整的 signal/futex 语义仍留在原始
-   avatar-next core 中，作为后续 host port。
+   接口，Stage 7 加入文件/fd 接口。signal/futex/task-policy 的每进程状态类型来自
+   kproc；ks 负责 Linux syscall/ABI 语义，宿主负责注册 host ops。
 */
 #ifndef KS_HOST_H
 #define KS_HOST_H
@@ -21,6 +21,7 @@
 #include "ktypes.h"
 #include "ks_arg.h"
 #include "ks_signal.h"
+#include "kproc.h"
 
 struct ks_host_memory_ops {
     /* 用户内存访问：成功返回 0，失败返回负值。 */
@@ -89,51 +90,30 @@ struct ks_host_log_ops {
     int (*write)(const char *buf, uint64_t len);
 };
 
-/* Signal state host port (Stage 8F). The host owns the storage; the library
-   implements Linux signal semantics on top of these fields. */
+/*
+   Linux per-process signal/task-policy state is owned by kproc. ks keeps the
+   historical ks_host_* names as compatibility macros so the host task ops can
+   point directly at kproc_process fields.
+*/
 #define KS_SA_RESTART 0x10000000ULL
 
-struct ks_host_sigaction {
-    uint64_t handler;
-    uint64_t flags;
-    uint64_t restorer;
-    uint64_t mask;
-};
-
-struct ks_host_signal_state {
-    struct ks_host_sigaction actions[KS_NSIG];
-    uint64_t pending;
-    uint64_t pending_tid[KS_NSIG];
-    uint64_t blocked;
-    uint64_t saved_blocked;
-    uint64_t altstack_sp;
-    uint64_t altstack_size;
-    uint64_t frame_sp;
-    /* Library-maintained syscall restart info for SA_RESTART. */
-    uint64_t restart_syscall_nr;
-    uint64_t restart_rip;
-};
+#define ks_host_sigaction kproc_sigaction
+#define ks_host_signal_state kproc_signal_state
+#define ks_host_rlimit kproc_rlimit
+#define ks_host_task_policy kproc_task_policy
 
 #define KS_RLIMIT_COUNT  16U
 #define KS_TASK_NAME_LEN 16U
 #define KS_TASK_GROUPS_MAX 32U
 
-struct ks_host_rlimit {
-    uint64_t cur;
-    uint64_t max;
-};
-
-struct ks_host_task_policy {
-    struct ks_host_rlimit rlimits[KS_RLIMIT_COUNT];
-    uint32_t umask;
-    uint8_t dumpable;
-    uint8_t no_new_privs;
-    uint32_t pdeathsig;
-    char name[KS_TASK_NAME_LEN];
-    uint64_t start_time_ns;
-    uint64_t robust_list;
-    uint32_t personality;
-};
+_Static_assert(KS_NSIG == KPROC_NSIG,
+               "ks and kproc signal counts must match");
+_Static_assert(KS_RLIMIT_COUNT == KPROC_RLIMIT_COUNT,
+               "ks and kproc rlimit counts must match");
+_Static_assert(KS_TASK_NAME_LEN == KPROC_TASK_NAME_LEN,
+               "ks and kproc task name sizes must match");
+_Static_assert(KS_TASK_GROUPS_MAX == KPROC_TASK_GROUPS_MAX,
+               "ks and kproc group limits must match");
 
 struct ks_host_task_ops {
     /* 当前任务身份。current_pid 是进程 ID（Linux getpid），current_tid 是线程 ID
