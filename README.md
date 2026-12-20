@@ -87,17 +87,18 @@ host ops 的具体契约在 [include/ks_host.h](include/ks_host.h)；各架构�
 
 ### kpm host contract
 
-使用 kpm 时，memory/task host ops 的赋值表由 `host_contract.toml` 生成，宿主不再
-手写 `struct ks_host_memory_ops = { ... }` 这类表。宿主只需要实现
-`host/ks_host_ops.h` 中声明的固定符号：
+使用 kpm 时，memory/task/file/system/log 五组 host ops 的赋值表都由
+`host_contract.toml` 生成，宿主不再手写 `struct ks_host_*_ops = { ... }` 这类表。
+宿主只需要实现 `host/ks_host_ops.h` 中声明的固定符号：
 
 - required 符号：没有 weak 默认实现，缺失时在链接期报 undefined reference；
-- optional 符号：`kpm/ks_host_defaults.c` 提供 weak 的 kproc 默认实现；
+- optional 符号：`kpm/ks_host_defaults.c` 提供 weak 默认实现；memory/task 使用
+  kproc 默认，system/log 使用 no-op/error stub；
 - 宿主定义同名 strong 符号即可覆盖 weak 默认；
-- 生成的 `ks_host_ops_register()` 会一次性注册 memory 和 task ops。
+- 生成的 `ks_host_ops_register()` 会一次性注册全部五组 ops。
 
-当前覆盖 memory/task/file/system/log 五组。file 组的 40 个字段目前都是 required；system/log
-中只有 `syscall_latency`、`vprintf`、`vformat` 有 weak 默认实现。仓库里的
+file 组的 40 个字段目前都是 required；system/log 中只有 `syscall_latency`、
+`vprintf`、`vformat` 有 weak 默认实现。仓库里的
 `skills/ks-host-ops/SKILL.md` 和 `AGENTS.md` 给 AI coding 工具提供同一套读取
 contract、实现固定符号、避免手改生成表和运行验证的流程说明。
 
