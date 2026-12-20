@@ -96,9 +96,10 @@ host ops 的具体契约在 [include/ks_host.h](include/ks_host.h)；各架构�
 - 宿主定义同名 strong 符号即可覆盖 weak 默认；
 - 生成的 `ks_host_ops_register()` 会一次性注册 memory 和 task ops。
 
-当前实验覆盖 memory/task 两组；file/system/log 组仍由宿主手工注册。
-仓库里的 `skills/ks-host-ops/SKILL.md` 和 `AGENTS.md` 给 AI coding 工具提供同一套
-读取 contract、实现固定符号、避免手改生成表和运行验证的流程说明。
+当前覆盖 memory/task/file/system/log 五组。file 组的 40 个字段目前都是 required；system/log
+中只有 `syscall_latency`、`vprintf`、`vformat` 有 weak 默认实现。仓库里的
+`skills/ks-host-ops/SKILL.md` 和 `AGENTS.md` 给 AI coding 工具提供同一套读取
+contract、实现固定符号、避免手改生成表和运行验证的流程说明。
 
 ## 4. 添加新平台与运行测试
 
