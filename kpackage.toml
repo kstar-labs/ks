@@ -35,6 +35,10 @@ to = "include/ks_host_ops.h"
 from = "host_contract.toml"
 to = "host/host_contract.toml"
 
+[[artifact]]
+from = "skills/ks-host-ops/SKILL.md"
+to = "skills/ks-host-ops/SKILL.md"
+
 [[dependency]]
 name = "ktypes"
 version = "^0.1"
