@@ -1,7 +1,8 @@
 #ifndef KS_HOST_OPS_H
 #define KS_HOST_OPS_H
 
-#include "ks.h"
+#include "ktypes.h"
+#include "kproc.h"
 
 /*
  * Fixed host symbol names for the ks host ops contract.
@@ -150,7 +151,7 @@ void ks_host_task_exit_group_current(int status);
 int ks_host_task_exec_current(int dirfd, const char *path, uint64_t flags, char *const argv[], char *const envp[], void *frame);
 
 /* optional (weak kproc default): signal_state */
-struct ks_host_signal_state *ks_host_task_signal_state(void);
+struct kproc_signal_state *ks_host_task_signal_state(void);
 
 /* optional (weak kproc default): send_signal */
 int ks_host_task_send_signal(int pid, int tid, int sig);
@@ -162,10 +163,10 @@ int ks_host_task_futex_wait(uint64_t uaddr, uint32_t expected, uint64_t deadline
 int ks_host_task_futex_wake(uint64_t uaddr, int count);
 
 /* optional (weak kproc default): task_policy */
-struct ks_host_task_policy *ks_host_task_task_policy(void);
+struct kproc_task_policy *ks_host_task_task_policy(void);
 
 /* optional (weak kproc default): task_policy_by_pid */
-struct ks_host_task_policy *ks_host_task_task_policy_by_pid(int pid, uint32_t *uid, uint32_t *euid);
+struct kproc_task_policy *ks_host_task_task_policy_by_pid(int pid, uint32_t *uid, uint32_t *euid);
 
 /* optional (weak kproc default): signal_mask_get */
 uint64_t ks_host_task_signal_mask_get(void);

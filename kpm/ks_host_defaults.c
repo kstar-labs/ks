@@ -5,7 +5,6 @@
  * same fixed contract name. Required ops intentionally have no default here so
  * missing implementations fail at link time.
  */
-#include "ks.h"
 #include "ks_host_ops.h"
 #include "kproc.h"
 
@@ -171,7 +170,7 @@ KS_WEAK void ks_host_task_exit_group_current(int status)
     kproc_process_exit_group_current(status);
 }
 
-KS_WEAK struct ks_host_signal_state *ks_host_task_signal_state(void)
+KS_WEAK struct kproc_signal_state *ks_host_task_signal_state(void)
 {
     return kproc_process_signal_state();
 }
@@ -191,12 +190,12 @@ KS_WEAK int ks_host_task_futex_wake(uint64_t uaddr, int count)
     return kproc_process_futex_wake(uaddr, count);
 }
 
-KS_WEAK struct ks_host_task_policy *ks_host_task_task_policy(void)
+KS_WEAK struct kproc_task_policy *ks_host_task_task_policy(void)
 {
     return kproc_process_task_policy();
 }
 
-KS_WEAK struct ks_host_task_policy *ks_host_task_task_policy_by_pid(int pid, uint32_t *uid, uint32_t *euid)
+KS_WEAK struct kproc_task_policy *ks_host_task_task_policy_by_pid(int pid, uint32_t *uid, uint32_t *euid)
 {
     return kproc_process_task_policy_by_pid(pid, uid, euid);
 }
