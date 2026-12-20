@@ -7,7 +7,13 @@ repository = "https://github.com/kstar-labs/ks"
 include = ["include"]
 
 [build]
-sources = ["kpm/ks_impl.c"]
+sources = [
+  "kpm/ks_impl.c",
+  "kpm/ks_host_defaults.c",
+  "build/kpm/ks_host_ops.c",
+]
+host_contract = "host_contract.toml"
+host_contract_output = "build/kpm/ks_host_ops.c"
 
 [generate]
 argv = ["make", "single-header"]
@@ -20,6 +26,14 @@ platform = ["any"]
 [[artifact]]
 from = "build/single-header/ks.h"
 to = "include/ks.h"
+
+[[artifact]]
+from = "host/ks_host_ops.h"
+to = "include/ks_host_ops.h"
+
+[[artifact]]
+from = "host_contract.toml"
+to = "host/host_contract.toml"
 
 [[dependency]]
 name = "ktypes"

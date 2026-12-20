@@ -85,6 +85,19 @@ host ops 的具体契约在 [include/ks_host.h](include/ks_host.h)；各架构�
 `ktypes.h`、`kproc.h` 所在目录；构建模块化源码时 Makefile 默认使用
 `../ktypes/include` 和 `../kproc/include`。
 
+### kpm host contract
+
+使用 kpm 时，memory/task host ops 的赋值表由 `host_contract.toml` 生成，宿主不再
+手写 `struct ks_host_memory_ops = { ... }` 这类表。宿主只需要实现
+`host/ks_host_ops.h` 中声明的固定符号：
+
+- required 符号：没有 weak 默认实现，缺失时在链接期报 undefined reference；
+- optional 符号：`kpm/ks_host_defaults.c` 提供 weak 的 kproc 默认实现；
+- 宿主定义同名 strong 符号即可覆盖 weak 默认；
+- 生成的 `ks_host_ops_register()` 会一次性注册 memory 和 task ops。
+
+当前实验覆盖 memory/task 两组；file/system/log 组仍由宿主手工注册。
+
 ## 4. 添加新平台与运行测试
 
 ### 添加新宿主/架构
