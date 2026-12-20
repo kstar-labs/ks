@@ -6,6 +6,9 @@ contract = "ks-host-1"
 repository = "https://github.com/kstar-labs/ks"
 include = ["include"]
 
+[build]
+sources = ["kpm/ks_impl.c"]
+
 [generate]
 argv = ["make", "single-header"]
 version = "0.5.0"
