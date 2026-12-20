@@ -15,16 +15,14 @@
 */
 
 #include "arch.h"
-#include "exception.h"
 
-#if ARCH_AARCH64
+/*
+   Each architecture shim is self-guarded by its ARCH_* macro, so the
+   amalgamated single header can carry every implementation at once and the
+   compiler selects the active one.
+*/
 #include "arch/aarch64/ks_abi.h"
-#elif ARCH_RISCV64
 #include "arch/riscv64/ks_abi.h"
-#elif ARCH_X86_64
 #include "arch/x86_64/ks_abi.h"
-#else
-#error "Unsupported architecture for syscall ABI"
-#endif
 
 #endif /* KS_ABI_H */

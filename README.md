@@ -38,9 +38,9 @@ k* 是一组面向裸机内核的独立库，公共基础类型来自 `ktypes`�
 
 | 项目 | 说明 |
 |---|---|
-| 默认 ABI | x86_64 原始 syscall 帧；STB 单头默认提供 x86_64 的 `trap_frame_t` |
-| 其他 ABI | `include/arch/aarch64/`、`include/arch/riscv64/` 的 ABI shim 保留在模块化源码中 |
-| 参考宿主 | x86_64 fake host：`tests/fake_host/`；单头独立检查：`tests/stb_check/` |
+| 默认 ABI | x86_64 与 AArch64；STB 单头按编译器目标选择，并默认提供对应 `trap_frame_t` |
+| 其他 ABI | `include/arch/riscv64/` 的 ABI shim 保留在模块化源码中，单头暂不声明支持 |
+| 参考宿主 | x86_64 fake host smoke 与 AArch64 编译检查：`tests/fake_host/`；单头检查：`tests/stb_check/` |
 | host ops | memory/system/log/task/file/net 六组；未注册的 op 对应 syscall 通常返回 `-ENOSYS` |
 | 功能门 | `KS_ENABLE_FS` 默认 1；`KS_ENABLE_PROC_CREATE`、`KS_ENABLE_EXEC`、`KS_ENABLE_NET` 默认 0 |
 | 历史参考 | `net/` 保留 native socket 参考代码，不参与构建 |
@@ -56,7 +56,7 @@ lwext4；它依赖 `kproc` 的 Linux 每进程状态类型，但不依赖 `kproc
 | 类别 | 主要接口 |
 |---|---|
 | syscall 分发 | `ks_handler(trap_frame_t *)`，按 ABI 解析 syscall 号并分发 |
-| ABI 帧 | `ks_abi_nr`、`ks_abi_arg`、`ks_abi_ip`、`ks_abi_user_sp`、`ks_abi_set_ret`、`ks_abi_reset_frame_for_exec` |
+| ABI 帧 | `ks_abi_nr`、`ks_abi_arg`、`ks_abi_ret`、`ks_abi_ip`、`ks_abi_user_sp`、`ks_abi_set_ret`、`ks_abi_reset_frame_for_exec` |
 | host ops 注册 | `ks_set_memory_ops`、`ks_set_system_ops`、`ks_set_task_ops`、`ks_set_log_ops`、`ks_set_file_ops`、`ks_set_net_ops` |
 | signal/futex | `ks_signal_state`、`ks_signal_mask_get/set`、`ks_signal_saved_mask_get/set`、`ks_send_signal`、`ks_futex_wait/wake` |
 | 日志/辅助 | `ks_log_printf`、`ks_log_format`、`ks_current_*`、`ks_task_policy*`、`ks_syscall_latency` |
@@ -108,17 +108,24 @@ host ops 的具体契约在 [include/ks_host.h](include/ks_host.h)；各架构�
 
 ```sh
 make lib                    # 只构建 build/libks.a
+make lib-aarch64            # 用 AArch64 fake host 编译模块化库（仅编译）
 make test                   # x86_64 fake host smoke（388 项检查）
 make audit                  # include/模块依赖审计
 make single-header          # 生成 build/single-header/ks.h
-make check-single-header    # 编译/链接/运行单头，并检查第二个翻译单元
+make check-single-header    # x86_64 编译/链接/运行单头 + AArch64 编译检查
 make test-all               # check-single-header + test + audit
 ```
 
 单头生成和检查脚本：
 
 - [tools/amalgamate.py](tools/amalgamate.py)
+- [tools/stb_prelude.h](tools/stb_prelude.h)
 - [tests/check_single_header.py](tests/check_single_header.py)
+
+`check-single-header` 默认用 PATH 中的 `aarch64-linux-gnu-gcc` 做 AArch64
+编译检查（可用 `AARCH64_CC` 覆盖），包括默认 prelude 和宿主提供
+`trap_frame_t`/`NUM_REGS` 的 `KS_HOST_SHIM` 两种模式；只编译不运行 AArch64
+二进制。
 
 更多文档：
 

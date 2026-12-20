@@ -7,6 +7,7 @@
 #ifndef AARCH64_KS_ABI_H
 #define AARCH64_KS_ABI_H
 
+#if ARCH_AARCH64
 #include "ktypes.h"
 #include "arch/aarch64/exception.h"
 
@@ -23,6 +24,11 @@ static inline uint64_t ks_abi_arg(const trap_frame_t *frame, int idx)
 static inline void ks_abi_set_ret(trap_frame_t *frame, uint64_t ret)
 {
     frame->r[0] = ret; /* x0 = return value */
+}
+
+static inline uint64_t ks_abi_ret(const trap_frame_t *frame)
+{
+    return frame->r[0];
 }
 
 static inline uint64_t ks_abi_ip(const trap_frame_t *frame)
@@ -57,5 +63,7 @@ static inline void ks_abi_reset_frame_for_exec(trap_frame_t *frame, uint64_t ent
     frame->fpcr = 0;
     frame->fpsr = 0;
 }
+
+#endif /* ARCH_AARCH64 */
 
 #endif /* AARCH64_KS_ABI_H */

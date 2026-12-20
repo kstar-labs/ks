@@ -16,6 +16,7 @@
 #include "linux/signal.h"
 #include "ks_host.h"
 #include "ks_string.h"
+#include "ks_abi.h"
 
 static void host_core_enosys(uint64_t regs[6])
 {
@@ -624,10 +625,12 @@ void deliver_pending_signals(task_t *t, trap_frame_t *frame)
 
     ks_signal_saved_mask_set(current_mask);
     restorer = action->restorer;
+#if ARCH_X86_64
     if (restorer == 0U)
         restorer = ks_sigret_page();
     if (restorer == 0U)
         goto fail;
+#endif
 
     sa_mask = action->mask &
               ~((1ULL << (SIGKILL - 1)) | (1ULL << (SIGSTOP - 1)));
@@ -661,8 +664,39 @@ void deliver_pending_signals(task_t *t, trap_frame_t *frame)
         frame->rdi = (uint64_t)(uint32_t)sig;
         frame->rflags &= ~(1ULL << 10);
     }
+#elif ARCH_AARCH64
+    {
+        uint64_t usp = ks_abi_user_sp(frame) & ~15ULL;
+
+        /*
+           No SA_RESTORER: place a tiny rt_sigreturn trampoline on the user
+           stack. Reserve 16 bytes so the handler stack stays 16-byte aligned
+           (the trampoline itself is 8 bytes).
+        */
+        if (restorer == 0U) {
+            uint32_t tramp[2];
+
+            tramp[0] = 0xd2801168U; /* mov x8, #139 */
+            tramp[1] = 0xd4000001U; /* svc #0 */
+            usp -= 16U;
+            if (copy_to_user_bytes(tramp, (void *)(uintptr_t)usp,
+                                   sizeof(tramp)) < 0)
+                goto fail;
+            restorer = usp;
+        }
+        usp -= sizeof(trap_frame_t);
+        if (copy_to_user_bytes(frame, (void *)(uintptr_t)usp,
+                               sizeof(trap_frame_t)) < 0)
+            goto fail;
+        state->frame_sp = usp;
+        frame->usp = usp;
+        frame->r[0] = (uint64_t)(uint32_t)sig; /* x0 = signum */
+        frame->r[30] = restorer;               /* lr = restorer */
+        frame->elr = action->handler;
+    }
 #else
     (void)frame;
+    (void)restorer;
     goto fail;
 #endif
     return;
@@ -681,6 +715,14 @@ void signal_deliver_from_trap(void *frame_ptr)
         return;
     if ((frame->cs & 3U) != 3U)
         return;
+    deliver_pending_signals(NULL, frame);
+#elif ARCH_AARCH64
+    trap_frame_t *frame = (trap_frame_t *)frame_ptr;
+
+    if (frame == NULL || !ks_current_is_user_process())
+        return;
+    if ((frame->spsr & 0xfUL) != 0U)
+        return; /* EL1h/K, not a user trap frame */
     deliver_pending_signals(NULL, frame);
 #else
     (void)frame_ptr;
@@ -892,7 +934,7 @@ void sigreturn_handler(uint64_t regs[6], task_t *current, trap_frame_t *frame)
     *frame = saved;
     state->frame_sp = 0U;
     ks_signal_mask_set(ks_signal_saved_mask_get());
-    regs[0] = frame->rax;
+    regs[0] = ks_abi_ret(frame);
 }
 
 void kill_handler(uint64_t regs[6], task_t *current)

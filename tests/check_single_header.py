@@ -5,11 +5,14 @@ The check uses a freestanding minimal host and no libc. It verifies:
   * implementation TU compiles all host-mode sources with all feature gates;
   * declaration-only TU can include the header twice;
   * the linked binary executes getpid/getuid/uname/statfs through ks_handler;
-  * no unresolved libc/memcpy symbols remain.
+  * no unresolved libc/memcpy symbols remain;
+  * the same header compiles for AArch64 with the default prelude and with
+    KS_HOST_SHIM (compile-only; AArch64 binaries are not run).
 """
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -67,6 +70,32 @@ COMPILE_FLAGS = [
 
 def compiler() -> str:
     return os.environ.get("CC", "gcc")
+
+
+def aarch64_compiler() -> str:
+    return os.environ.get("AARCH64_CC", "aarch64-linux-gnu-gcc")
+
+
+AARCH64_COMPILE_FLAGS = [
+    "-std=gnu11",
+    "-O2",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-ffreestanding",
+    "-fno-builtin",
+    "-fno-tree-loop-distribute-patterns",
+    "-fno-stack-protector",
+    "-fno-common",
+    "-fno-pic",
+    "-fno-pie",
+    "-nostdinc",
+    "-DKS_ENABLE_FS=1",
+    "-DKS_ENABLE_PROC_CREATE=1",
+    "-DKS_ENABLE_EXEC=1",
+    "-DKS_ENABLE_NET=1",
+    "-DKS_PROVIDE_STRING=1",
+]
 
 
 def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -170,8 +199,35 @@ def main() -> int:
                 print(result.stderr, file=sys.stderr)
             return 1
 
+    check_aarch64(include, ktypes, kproc)
     print(f"single-header check: OK ({HEADER.relative_to(ROOT)})")
     return 0
+
+
+def check_aarch64(include: str, ktypes: str, kproc: str) -> None:
+    cc = aarch64_compiler()
+    if shutil.which(cc) is None:
+        print(f"aarch64 single-header check: SKIP ({cc} not found)")
+        return
+
+    with tempfile.TemporaryDirectory(prefix="ks-single-header-aarch64-") as tmp:
+        tmp_path = Path(tmp)
+        for source in ("aarch64_impl.c", "aarch64_decl_probe.c",
+                       "aarch64_host_shim_probe.c"):
+            run(
+                [
+                    cc,
+                    *AARCH64_COMPILE_FLAGS,
+                    include,
+                    ktypes,
+                    kproc,
+                    "-c",
+                    str(CHECK_DIR / source),
+                    "-o",
+                    str(tmp_path / f"{source}.o"),
+                ]
+            )
+    print("aarch64 single-header check: OK")
 
 
 if __name__ == "__main__":

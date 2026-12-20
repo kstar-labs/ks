@@ -2,6 +2,7 @@
 #
 #   make              build libks.a + run fake-host smoke test
 #   make lib          build the C library archive only
+#   make lib-aarch64  compile the library archive for AArch64 (compile-only)
 #   make test         build and run the fake-host smoke test
 #   make audit        check include dependencies
 #   make single-header  generate build/single-header/ks.h (STB-style release)
@@ -9,12 +10,13 @@
 #   make test-all     check-single-header + fake-host test + audit
 #   make clean
 #
-# The fake host supplies x86_64 types/trap-frame headers and implements the
-# declared host ops. Real hosts replace the host headers and ops, not the
-# syscall library sources.
+# The fake host supplies x86_64/AArch64 types/trap-frame headers and implements
+# the declared host ops. Real hosts replace the host headers and ops, not the
+# syscall library sources. The smoke binary itself is x86_64-only.
 
 CC ?= gcc
 AR ?= ar
+AARCH64_CC ?= aarch64-linux-gnu-gcc
 BUILD_DIR ?= build
 ARCH ?= x86_64
 KS_LOG_LEVEL ?= 3
@@ -29,8 +31,12 @@ LIB_SRC := src
 
 ifeq ($(ARCH),x86_64)
 ARCH_CFLAGS := -DARCH_X86_64=1 -DARCH_AARCH64=0 -DARCH_RISCV64=0
+ARCH_TARGET_CFLAGS := -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -mno-80387
+else ifeq ($(ARCH),aarch64)
+ARCH_CFLAGS := -DARCH_X86_64=0 -DARCH_AARCH64=1 -DARCH_RISCV64=0
+ARCH_TARGET_CFLAGS :=
 else
-$(error unsupported ARCH=$(ARCH); the fake host currently provides x86_64 headers)
+$(error unsupported ARCH=$(ARCH); the fake host provides x86_64 and AArch64 headers)
 endif
 
 LIB_SOURCES := \
@@ -50,8 +56,8 @@ LIB := $(BUILD_DIR)/libks.a
 
 LIB_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror
 LIB_CFLAGS += -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns
-LIB_CFLAGS += -fno-stack-protector -fno-common -mno-red-zone
-LIB_CFLAGS += -mno-mmx -mno-sse -mno-sse2 -mno-80387
+LIB_CFLAGS += -fno-stack-protector -fno-common
+LIB_CFLAGS += $(ARCH_TARGET_CFLAGS)
 LIB_CFLAGS += -nostdinc -I$(HOST_INCLUDE) -I$(KTYPES_INCLUDE) -I$(KPROC_INCLUDE)
 LIB_CFLAGS += -I$(LIB_INCLUDE) -I$(LIB_SRC)
 LIB_CFLAGS += $(ARCH_CFLAGS) -DKS_LOG_LEVEL=$(KS_LOG_LEVEL)
@@ -67,12 +73,19 @@ FAKE_HOST_OBJS := \
 TEST_BIN := $(BUILD_DIR)/ks-smoke
 DEPFILES := $(LIB_OBJS:.o=.d) $(FAKE_HOST_OBJS:.o=.d)
 
-.PHONY: all lib test audit single-header check-single-header test-all clean
+.PHONY: all lib lib-aarch64 test audit single-header check-single-header test-all clean
 .DEFAULT_GOAL := all
 
 all: test
 
 lib: $(LIB)
+
+# Compile the modular library for AArch64 with the fake host's AArch64
+# trap-frame headers. This is compile-only: the x86_64 fake-host smoke binary
+# is not built or run for this target.
+lib-aarch64:
+	$(MAKE) --no-print-directory ARCH=aarch64 CC=$(AARCH64_CC) \
+		BUILD_DIR=$(BUILD_DIR)/aarch64 lib
 
 test: $(TEST_BIN)
 	./$(TEST_BIN)

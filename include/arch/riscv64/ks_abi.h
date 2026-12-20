@@ -7,6 +7,7 @@
 #ifndef RISCV64_KS_ABI_H
 #define RISCV64_KS_ABI_H
 
+#if ARCH_RISCV64
 #include "ktypes.h"
 #include "arch/riscv64/exception.h"
 
@@ -23,6 +24,11 @@ static inline uint64_t ks_abi_arg(const trap_frame_t *frame, int idx)
 static inline void ks_abi_set_ret(trap_frame_t *frame, uint64_t ret)
 {
     frame->x[10] = ret; /* a0 = return value */
+}
+
+static inline uint64_t ks_abi_ret(const trap_frame_t *frame)
+{
+    return frame->x[10];
 }
 
 static inline uint64_t ks_abi_ip(const trap_frame_t *frame)
@@ -57,5 +63,7 @@ static inline void ks_abi_reset_frame_for_exec(trap_frame_t *frame, uint64_t ent
         frame->f[i] = 0;
     frame->fcsr = 0;
 }
+
+#endif /* ARCH_RISCV64 */
 
 #endif /* RISCV64_KS_ABI_H */

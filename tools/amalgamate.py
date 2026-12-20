@@ -4,8 +4,9 @@
 The modular sources under include/ and src/ remain the source of truth.
 This tool merges the active host-backed library headers, implementation
 headers and the ten host-mode source files into one file guarded by
-KS_IMPLEMENTATION. The generated header is for x86_64 host-backed
-mode; native modules are intentionally not included.
+KS_IMPLEMENTATION. The generated header carries x86_64 and AArch64 ABI
+shims guarded by their ARCH_* macros; native modules are intentionally not
+included.
 """
 from __future__ import annotations
 
@@ -67,6 +68,8 @@ HOST_SHIM_NAMES = {
     "arch.h",
     "exception.h",
     "arch/x86_64/exception.h",
+    "arch/aarch64/exception.h",
+    "arch/riscv64/exception.h",
     "trap.h",
     "string.h",
 }
@@ -276,6 +279,14 @@ def source_text(path_rel: str) -> str:
     return text
 
 
+def architecture_owner(path_rel: str) -> Optional[str]:
+    """Return the exclusive architecture for include/arch/<arch>/... files."""
+    parts = Path(path_rel).parts
+    if len(parts) >= 3 and parts[0] == "include" and parts[1] == "arch":
+        return parts[2]
+    return None
+
+
 def static_collisions(files: list[str]) -> dict[str, list[str]]:
     owners: dict[str, list[str]] = defaultdict(list)
     for path_rel in files:
@@ -283,7 +294,25 @@ def static_collisions(files: list[str]) -> dict[str, list[str]]:
         names = set(STATIC_FUNC_RE.findall(text)) | set(STATIC_VAR_RE.findall(text))
         for name in names:
             owners[name].append(path_rel)
-    return {name: paths for name, paths in owners.items() if len(set(paths)) > 1}
+
+    collisions: dict[str, list[str]] = {}
+    for name, paths in owners.items():
+        unique_paths = sorted(set(paths))
+        conflict = False
+        for index, left in enumerate(unique_paths):
+            left_arch = architecture_owner(left)
+            for right in unique_paths[index + 1:]:
+                right_arch = architecture_owner(right)
+                if (left_arch is not None and right_arch is not None and
+                        left_arch != right_arch):
+                    continue
+                conflict = True
+                break
+            if conflict:
+                break
+        if conflict:
+            collisions[name] = unique_paths
+    return collisions
 
 
 def preamble(version: str) -> str:
@@ -310,10 +339,12 @@ def preamble(version: str) -> str:
         " * Linux per-process state types; put both include directories on the",
         " * compiler search path.",
         " *",
-        " * The release is x86_64 host-backed mode. The host supplies the host ops",
-        " * in ks_host.h and typically calls ks_handler(trap_frame_t *)",
-        " * from its syscall entry. The default prelude provides the x86_64",
-        " * trap_frame_t; define KS_HOST_SHIM to supply your own.",
+        " * This host-backed header supports x86_64 and AArch64. The host supplies",
+        " * the host ops in ks_host.h and typically calls ks_handler(trap_frame_t *)",
+        " * from its syscall entry. The default prelude selects the architecture",
+        " * from the compiler and provides the matching trap_frame_t; define",
+        " * KS_HOST_SHIM to supply your own architecture headers, NUM_REGS and",
+        " * trap_frame_t.",
         " *",
         " * No libc is required if the host provides memcpy/memset/strlen, or if",
         " * KS_PROVIDE_STRING is set to 1 in the implementation unit.",

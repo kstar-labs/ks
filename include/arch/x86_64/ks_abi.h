@@ -7,6 +7,7 @@
 #ifndef X86_64_KS_ABI_H
 #define X86_64_KS_ABI_H
 
+#if ARCH_X86_64
 #include "ktypes.h"
 #include "arch/x86_64/exception.h"
 
@@ -38,6 +39,11 @@ static inline uint64_t ks_abi_arg(const trap_frame_t *frame, int idx)
 static inline void ks_abi_set_ret(trap_frame_t *frame, uint64_t ret)
 {
     frame->rax = ret;
+}
+
+static inline uint64_t ks_abi_ret(const trap_frame_t *frame)
+{
+    return frame->rax;
 }
 
 static inline uint64_t ks_abi_ip(const trap_frame_t *frame)
@@ -79,5 +85,7 @@ static inline void ks_abi_reset_frame_for_exec(trap_frame_t *frame, uint64_t ent
     frame->rflags = 0x202; /* IF=1, Reserved=1 */
     frame->rsp = sp;
 }
+
+#endif /* ARCH_X86_64 */
 
 #endif /* X86_64_KS_ABI_H */

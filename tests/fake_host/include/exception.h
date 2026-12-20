@@ -14,8 +14,10 @@
 
 #if ARCH_X86_64
 #include "arch/x86_64/exception.h"
+#elif ARCH_AARCH64
+#include "arch/aarch64/exception.h"
 #else
-#error "Fake host currently provides x86_64 trap frames only"
+#error "Fake host currently provides x86_64 and AArch64 trap frames only"
 #endif
 
 #endif /* EXCEPTION_H */
